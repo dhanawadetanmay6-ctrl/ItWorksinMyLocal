@@ -1,0 +1,472 @@
+diff --git a/core/frame_transition.go b/core/frame_transition.go
+index 4d95c5f..1568096 100644
+--- a/core/frame_transition.go
++++ b/core/frame_transition.go
+@@ -610,6 +610,12 @@ func (e *frameEngine) unrollBatch(batchStart, failedIndex int) int {
+ 		e.receipts[i].Logs = nil
+ 		e.sdb.SetFrameReceiptStateGas(i, 0)
+ 	}
++	// If the failing frame is the batch terminator it has no ATOMIC_BATCH_FLAG,
++	// so there are no remaining frames in the failed batch. Frames after it
++	// are outside the batch and must execute normally.
++	if tx.Frames[failedIndex].Flags&types.FrameFlagAtomicBatch == 0 {
++		return failedIndex
++	}
+ 	end := failedIndex
+ 	for i := failedIndex + 1; i < len(tx.Frames); i++ {
+ 		e.fc.FrameStatuses[i] = vm.FrameStatusSkipped
+diff --git a/core/frame_tx_opcode_test.go b/core/frame_tx_opcode_test.go
+index aac9aaf..46e8840 100644
+--- a/core/frame_tx_opcode_test.go
++++ b/core/frame_tx_opcode_test.go
+@@ -136,6 +136,43 @@ func TestOpcodeTxParamUndefinedHalts(t *testing.T) {
+ 	}
+ }
+ 
++func TestOpcodeTxParamFees(t *testing.T) {
++	// PUSH1 0x04 (MAX_FEE), TXPARAM, store
++	code := append([]byte{0x60, 0x04, 0xb0}, storeSlot0...)
++	sdb := mkFrameState(t, types.GenesisAlloc{probeAddr: {Code: code}})
++	b := newFrameTx(0, ftSender).
++		selfVerify(types.FrameFlagApproveScopeMask, 50_000, 0).
++		addFrame(types.FrameModeSender, 0, &probeAddr, 500_000, 500_000, new(uint256.Int), nil)
++	b.fees.MaxFee = uint256.NewInt(0x1234)
++	b.fees.MaxPriorityFeePerGas = uint256.NewInt(0x56)
++	tx := b.build(t)
++	res, _, err := applyFrameTx(t, sdb, frameEVM(sdb, nil), tx)
++	if err != nil {
++		t.Fatalf("frame tx failed: %v", err)
++	}
++	status, slot := probeResult(t, res, sdb)
++	if status != vm.FrameStatusSucceeded {
++		t.Fatal("probe frame failed")
++	}
++	if slot.Big().Cmp(big.NewInt(0x1234)) != 0 {
++		t.Fatalf("TXPARAM_MAX_FEE = %v, want %d", slot, 0x1234)
++	}
++}
++
++func TestOpcodeTxParamReservedHalts(t *testing.T) {
++	// 0x06 is reserved (the spec defines 0x04 MAX_FEE, 0x07 BLOB_COUNT).
++	param := byte(0x06)
++	code := append([]byte{0x60, param, 0xb0}, storeSlot0...)
++	res, sdb := runProbe(t, code, nil)
++	status, slot := probeResult(t, res, sdb)
++	if status != vm.FrameStatusFailed {
++		t.Fatalf("reserved TXPARAM(%#x) must halt; status %d", param, status)
++	}
++	if slot != (common.Hash{}) {
++		t.Fatalf("reserved TXPARAM(%#x) halted frame must not store", param)
++	}
++}
++
+ func TestOpcodeFrameParam(t *testing.T) {
+ 	// FRAMEPARAM stack: [frameIndex(top), param]. PUSH param first, then idx.
+ 	// param 0x02 (MODE) of frame 1 (the probe frame itself, SENDER=1):
+@@ -220,7 +257,7 @@ func TestOpcodeFrameDataCopy(t *testing.T) {
+ 		0x60, 0x20, // PUSH1 32 (length)
+ 		0x60, 0x00, // PUSH1 0 (dataOffset)
+ 		0x60, 0x00, // PUSH1 0 (memOffset)
+-		0xb2,       // FRAMEDATACOPY
++		0xb2,             // FRAMEDATACOPY
+ 		0x60, 0x00, 0x51, // PUSH1 0, MLOAD
+ 	}, storeSlot0...)
+ 	res, sdb := runProbe(t, code, [][]byte{word(0xcd)})
+@@ -274,7 +311,7 @@ func TestOpcodeSigDataCopyArbitrary(t *testing.T) {
+ 		0x60, 0x04, // PUSH1 4 (length)
+ 		0x60, 0x00, // PUSH1 0 (dataOffset)
+ 		0x60, 0x00, // PUSH1 0 (memOffset)
+-		0xb5,       // SIGDATACOPY
++		0xb5,             // SIGDATACOPY
+ 		0x60, 0x00, 0x51, // MLOAD(0)
+ 	}
+ 	code = append(code, storeSlot0...)
+diff --git a/core/frame_tx_test.go b/core/frame_tx_test.go
+index d2e5b14..7b877ee 100644
+--- a/core/frame_tx_test.go
++++ b/core/frame_tx_test.go
+@@ -280,6 +280,43 @@ func TestFrameTxSelfVerifyTransfer(t *testing.T) {
+ 	}
+ }
+ 
++// TestFrameTxBlobReceiptAccounting ensures blob-carrying frame transactions
++// expose their blob hashes/gas through the generic transaction accessors and
++// report blob gas in receipts, so block headers built from receipt sums match
++// the block validator.
++func TestFrameTxBlobReceiptAccounting(t *testing.T) {
++	receiver := common.HexToAddress("0xbeef")
++	blobHash := common.Hash{0x01}
++	sdb := mkFrameState(t, nil)
++
++	b := newFrameTx(0, ftSender).
++		selfVerify(types.FrameFlagApproveScopeMask, 50_000, 0).
++		addFrame(types.FrameModeSender, 0, &receiver, 100_000, 200_000, uint256.NewInt(1), nil)
++	b.blobs = []common.Hash{blobHash}
++	b.fees.MaxFee = uint256.NewInt(1_000_000_000_000_000_000)
++	tx := b.build(t)
++
++	evm := frameEVM(sdb, nil)
++	evm.Context.BlobBaseFee = big.NewInt(7)
++	res, _, err := applyFrameTx(t, sdb, evm, tx)
++	if err != nil {
++		t.Fatalf("frame tx failed: %v", err)
++	}
++	if got := tx.BlobGas(); got != params.BlobTxBlobGasPerBlob {
++		t.Fatalf("BlobGas = %d, want %d", got, params.BlobTxBlobGasPerBlob)
++	}
++	if hashes := tx.BlobHashes(); len(hashes) != 1 || hashes[0] != blobHash {
++		t.Fatalf("BlobHashes = %v, want [%v]", hashes, blobHash)
++	}
++	receipt := MakeReceipt(evm, res, sdb, big.NewInt(1), common.HexToHash("0xbeef"), 0, tx, 0, nil)
++	if receipt.BlobGasUsed != params.BlobTxBlobGasPerBlob {
++		t.Fatalf("receipt blob gas used %d, want %d", receipt.BlobGasUsed, params.BlobTxBlobGasPerBlob)
++	}
++	if receipt.BlobGasPrice == nil || receipt.BlobGasPrice.Cmp(big.NewInt(7)) != 0 {
++		t.Fatalf("receipt blob gas price %v, want 7", receipt.BlobGasPrice)
++	}
++}
++
+ // TestFrameTxUnapprovedSender ensures a SENDER frame without execution
+ // approval invalidates the transaction.
+ func TestFrameTxUnapprovedSender(t *testing.T) {
+@@ -318,6 +355,50 @@ func TestFrameTxNoPayer(t *testing.T) {
+ 	}
+ }
+ 
++// TestFrameTxApproveInvalidScopeReverts ensures APPROVE with a scope outside
++// the frame's allowed mask, or with a value that does not fit in uint64,
++// reverts the frame instead of consuming the whole execution pool as an
++// exceptional halt would.
++func TestFrameTxApproveInvalidScopeReverts(t *testing.T) {
++	tests := []struct {
++		name string
++		code []byte
++	}{
++		{
++			name: "outside mask",
++			// Stack order: scope, length, offset.
++			code: []byte{0x60, 0x08, 0x60, 0x00, 0x60, 0x00, 0xaa},
++		},
++		{
++			name: "exceeds uint64",
++			// PUSH9 2^64, then length and offset.
++			code: []byte{0x68, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x00, 0x60, 0x00, 0xaa},
++		},
++	}
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			target := common.HexToAddress("0xbad5c0pe")
++			sdb := mkFrameState(t, types.GenesisAlloc{target: {Code: tc.code}})
++			const limit = uint64(100_000)
++			tx := newFrameTx(0, ftSender).
++				selfVerify(types.FrameFlagApproveScopeMask, 50_000, 0).
++				addFrame(types.FrameModeDefault, types.FrameFlagApprovePayment, &target, limit, 10_000, new(uint256.Int), nil).
++				build(t)
++			res, _, err := applyFrameTx(t, sdb, frameEVM(sdb, nil), tx)
++			if err != nil {
++				t.Fatalf("tx should stay valid when a non-VERIFY frame reverts: %v", err)
++			}
++			fr := res.FrameReceipts[1]
++			if fr.Status != vm.FrameStatusFailed {
++				t.Fatalf("APPROVE frame status %d, want failed", fr.Status)
++			}
++			if fr.GasUsedExecution == 0 || fr.GasUsedExecution >= limit {
++				t.Fatalf("invalid APPROVE must revert (gas %d), not halt (gas %d)", fr.GasUsedExecution, limit)
++			}
++		})
++	}
++}
++
+ // TestFrameTxVerifyFailure ensures a reverting VERIFY frame invalidates the
+ // whole transaction.
+ func TestFrameTxVerifyFailure(t *testing.T) {
+@@ -434,6 +515,59 @@ func TestFrameTxAtomicBatch(t *testing.T) {
+ 	}
+ }
+ 
++// TestFrameTxAtomicBatchTerminatorFailure ensures a failure in the frame that
++// terminates an atomic batch (the unflagged frame) only unrolls that batch. A
++// following frame is outside the batch and must still execute.
++func TestFrameTxAtomicBatchTerminatorFailure(t *testing.T) {
++	r1 := common.HexToAddress("0xb471")
++	r2 := common.HexToAddress("0xb472")
++	reverter := common.HexToAddress("0xf1a1")
++	r4 := common.HexToAddress("0xb474")
++	sdb := mkFrameState(t, types.GenesisAlloc{
++		reverter: {Code: revertCode},
++	})
++	batch := uint8(types.FrameFlagAtomicBatch)
++	tx := newFrameTx(0, ftSender).
++		selfVerify(types.FrameFlagApproveScopeMask, 50_000, 0).
++		addFrame(types.FrameModeSender, batch, &r1, 100_000, 200_000, uint256.NewInt(11), nil).
++		addFrame(types.FrameModeSender, batch, &r2, 100_000, 200_000, uint256.NewInt(22), nil).
++		addFrame(types.FrameModeSender, 0, &reverter, 100_000, 10_000, new(uint256.Int), nil). // terminator fails
++		addFrame(types.FrameModeSender, 0, &r4, 100_000, 200_000, uint256.NewInt(44), nil).    // outside batch
++		build(t)
++
++	res, _, err := applyFrameTx(t, sdb, frameEVM(sdb, nil), tx)
++	if err != nil {
++		t.Fatalf("tx should be valid despite batch failure: %v", err)
++	}
++	statuses := []uint8{
++		res.FrameReceipts[0].Status, res.FrameReceipts[1].Status, res.FrameReceipts[2].Status,
++		res.FrameReceipts[3].Status, res.FrameReceipts[4].Status,
++	}
++	want := []uint8{
++		vm.FrameStatusSucceeded, vm.FrameStatusSucceeded, vm.FrameStatusSucceeded,
++		vm.FrameStatusFailed, vm.FrameStatusSucceeded,
++	}
++	if !bytes.Equal(statuses, want) {
++		t.Fatalf("statuses %v, want %v", statuses, want)
++	}
++	// The failed batch is rolled back entirely.
++	for _, a := range []common.Address{r1, r2} {
++		if bal := sdb.GetBalance(a); bal.Sign() != 0 {
++			t.Fatalf("batch account %v balance %v, want 0", a, bal)
++		}
++	}
++	// The frame after the terminator is not part of the batch and succeeds.
++	if got := sdb.GetBalance(r4); got.Cmp(uint256.NewInt(44)) != 0 {
++		t.Fatalf("post-batch account balance %v, want 44", got)
++	}
++	if res.FrameReceipts[4].GasUsedExecution == 0 {
++		t.Fatal("post-batch frame must report execution gas")
++	}
++	if got := sdb.GetNonce(ftSender); got != 1 {
++		t.Fatalf("sender nonce %d, want 1", got)
++	}
++}
++
+ // TestFrameTxCrossFrameStateRefund covers the EIP-8141 cross-frame refill:
+ // frame A creates a storage slot (state-gas charge), frame B clears it — the
+ // refill reduces frame A's receipt.
+diff --git a/core/state_processor.go b/core/state_processor.go
+index 0f8f405..03a6d5b 100644
+--- a/core/state_processor.go
++++ b/core/state_processor.go
+@@ -389,6 +389,12 @@ func MakeReceipt(evm *vm.EVM, result *ExecutionResult, statedb *state.StateDB, b
+ 	if tx.Type() == types.BlobTxType {
+ 		receipt.BlobGasUsed = uint64(len(tx.BlobHashes()) * params.BlobTxBlobGasPerBlob)
+ 		receipt.BlobGasPrice = evm.Context.BlobBaseFee
++	} else if tx.Type() == types.FrameTxType && tx.BlobGas() > 0 {
++		// EIP-8141 frame transactions may carry blobs; their blob gas must be
++		// reflected in both the receipt and (via receipt summation) the block
++		// header, matching the blob fees the frame engine charges.
++		receipt.BlobGasUsed = tx.BlobGas()
++		receipt.BlobGasPrice = evm.Context.BlobBaseFee
+ 	}
+ 
+ 	// If the transaction created a contract, store the creation address in the receipt.
+diff --git a/core/types/receipt.go b/core/types/receipt.go
+index 2498a18..298f425 100644
+--- a/core/types/receipt.go
++++ b/core/types/receipt.go
+@@ -62,7 +62,7 @@ type Receipt struct {
+ 	// EIP-8141 frame transaction consensus fields (frame receipt encoding:
+ 	// [cumulative_gas_used, payer, [[status, [exec, state], logs]...]]).
+ 	// Payer and FrameReceipts are nil for all other transaction types.
+-	Payer         common.Address `json:"payer,omitempty"`
++	Payer         common.Address  `json:"payer,omitempty"`
+ 	FrameReceipts []*FrameReceipt `json:"frameReceipts,omitempty"`
+ 
+ 	// Implementation fields: These fields are added by geth when processing a transaction.
+@@ -376,8 +376,9 @@ func (r *Receipt) DeriveFields(signer Signer, context DeriveReceiptContext) {
+ 	r.GasUsed = context.GasUsed
+ 	r.EffectiveGasPrice = context.Tx.inner.effectiveGasPrice(new(big.Int), context.BaseFee)
+ 
+-	// EIP-4844 blob transaction fields
+-	if context.Tx.Type() == BlobTxType {
++	// EIP-4844 blob transaction fields. EIP-8141 frame transactions may also
++	// carry blobs, in which case the same receipt fields apply.
++	if context.Tx.Type() == BlobTxType || (context.Tx.Type() == FrameTxType && context.Tx.BlobGas() > 0) {
+ 		r.BlobGasUsed = context.Tx.BlobGas()
+ 		r.BlobGasPrice = context.BlobGasPrice
+ 	}
+diff --git a/core/types/receipt_test.go b/core/types/receipt_test.go
+index 676d9c3..2bb1e00 100644
+--- a/core/types/receipt_test.go
++++ b/core/types/receipt_test.go
+@@ -351,6 +351,32 @@ func TestDeriveFields(t *testing.T) {
+ 	}
+ }
+ 
++// TestDeriveFieldsFrameTxBlob ensures blob-carrying EIP-8141 frame
++// transactions populate the same receipt blob fields as EIP-4844 blob
++// transactions when receipts are re-derived from chain data.
++func TestDeriveFieldsFrameTxBlob(t *testing.T) {
++	ft := testFrameTx()
++	ft.BlobHashes = []common.Hash{{0x01}}
++	tx := NewTx(ft)
++	if got := tx.BlobGas(); got != params.BlobTxBlobGasPerBlob {
++		t.Fatalf("BlobGas = %d, want %d", got, params.BlobTxBlobGasPerBlob)
++	}
++	if hashes := tx.BlobHashes(); len(hashes) != 1 || hashes[0] != ft.BlobHashes[0] {
++		t.Fatalf("BlobHashes = %v, want %v", hashes, ft.BlobHashes)
++	}
++	blobGasPrice := big.NewInt(920)
++	receipts := Receipts{{Type: FrameTxType, CumulativeGasUsed: 21_000}}
++	if err := receipts.DeriveFields(params.TestChainConfig, blockHash, blockNumber.Uint64(), blockTime, big.NewInt(1000), blobGasPrice, []*Transaction{tx}); err != nil {
++		t.Fatalf("DeriveFields: %v", err)
++	}
++	if receipts[0].BlobGasUsed != params.BlobTxBlobGasPerBlob {
++		t.Fatalf("BlobGasUsed = %d, want %d", receipts[0].BlobGasUsed, params.BlobTxBlobGasPerBlob)
++	}
++	if receipts[0].BlobGasPrice == nil || receipts[0].BlobGasPrice.Cmp(blobGasPrice) != 0 {
++		t.Fatalf("BlobGasPrice = %v, want %v", receipts[0].BlobGasPrice, blobGasPrice)
++	}
++}
++
+ // Test that we can marshal/unmarshal receipts to/from json without errors.
+ // This also confirms that our test receipts contain all the required fields.
+ func TestReceiptJSON(t *testing.T) {
+diff --git a/core/types/transaction.go b/core/types/transaction.go
+index 978244b..c85964a 100644
+--- a/core/types/transaction.go
++++ b/core/types/transaction.go
+@@ -454,10 +454,15 @@ func (tx *Transaction) EffectiveGasTipIntCmp(other *uint256.Int, baseFee *uint25
+ 	return txTip.Cmp(other)
+ }
+ 
+-// BlobGas returns the blob gas limit of the transaction for blob transactions, 0 otherwise.
++// BlobGas returns the blob gas limit of the transaction for blob-carrying
++// transactions (EIP-4844 blob transactions and EIP-8141 frame transactions),
++// 0 otherwise.
+ func (tx *Transaction) BlobGas() uint64 {
+-	if blobtx, ok := tx.inner.(*BlobTx); ok {
+-		return blobtx.blobGas()
++	switch inner := tx.inner.(type) {
++	case *BlobTx:
++		return inner.blobGas()
++	case *FrameTx:
++		return inner.blobGas()
+ 	}
+ 	return 0
+ }
+@@ -470,10 +475,15 @@ func (tx *Transaction) BlobGasFeeCap() *big.Int {
+ 	return nil
+ }
+ 
+-// BlobHashes returns the hashes of the blob commitments for blob transactions, nil otherwise.
++// BlobHashes returns the hashes of the blob commitments for blob-carrying
++// transactions (EIP-4844 blob transactions and EIP-8141 frame transactions),
++// nil otherwise.
+ func (tx *Transaction) BlobHashes() []common.Hash {
+-	if blobtx, ok := tx.inner.(*BlobTx); ok {
+-		return blobtx.BlobHashes
++	switch inner := tx.inner.(type) {
++	case *BlobTx:
++		return inner.BlobHashes
++	case *FrameTx:
++		return inner.BlobHashes
+ 	}
+ 	return nil
+ }
+diff --git a/core/types/tx_frame.go b/core/types/tx_frame.go
+index 419d309..746e45b 100644
+--- a/core/types/tx_frame.go
++++ b/core/types/tx_frame.go
+@@ -652,7 +652,7 @@ func (tx *FrameTx) ValidateStatic() error {
+ 			}
+ 		}
+ 	}
+-	var totalFrameGas, totalFrameExecutionGas uint64
++	var totalFrameGas, totalFrameExecutionGas, totalFrameStateGas uint64
+ 	seenAssert := false
+ 	for i, frame := range tx.Frames {
+ 		if frame.Mode != FrameModeDefault && frame.Mode != FrameModeVerify && frame.Mode != FrameModeSender && frame.Mode != FrameModeAssert {
+@@ -677,6 +677,10 @@ func (tx *FrameTx) ValidateStatic() error {
+ 		if overflow {
+ 			return ErrFrameTxGasOverflow
+ 		}
++		totalFrameStateGas, overflow = add64(totalFrameStateGas, frame.Limits.State)
++		if overflow {
++			return ErrFrameTxGasOverflow
++		}
+ 		totalFrameGas, overflow = add64(totalFrameGas, frame.Limits.Execution)
+ 		if overflow {
+ 			return ErrFrameTxGasOverflow
+@@ -744,14 +748,26 @@ func (tx *FrameTx) ValidateStatic() error {
+ 	if expiryFrames > 1 {
+ 		return ErrExpiryFrameMultiple
+ 	}
+-	// Intrinsic and execution gas must fit the EIP-7825 transaction cap.
++	// Intrinsic and execution gas must fit the EIP-7825 transaction cap. The
++	// sums also must not overflow uint64: wrapping would let a transaction
++	// bypass the cap (and the fee budget that MaxGas derives from it).
+ 	intrinsic, floor, err := tx.IntrinsicGas()
+ 	if err != nil {
+ 		return err
+ 	}
+-	if max(intrinsic+totalFrameExecutionGas, floor) > params.MaxTxGas {
++	totalExecution, overflow := add64(intrinsic, totalFrameExecutionGas)
++	if overflow {
++		return ErrFrameTxGasOverflow
++	}
++	if totalExecution > params.MaxTxGas || floor > params.MaxTxGas {
+ 		return ErrFrameTxGasLimitHigh
+ 	}
++	if _, overflow := add64(floor, totalFrameStateGas); overflow {
++		return ErrFrameTxGasOverflow
++	}
++	if _, overflow := add64(totalExecution, totalFrameStateGas); overflow {
++		return ErrFrameTxGasOverflow
++	}
+ 	return nil
+ }
+ 
+@@ -898,12 +914,25 @@ func (tx *FrameTx) MaxGas() uint64 {
+ 	}
+ 	var execution, state uint64
+ 	for _, f := range tx.Frames {
+-		execution, _ = add64(execution, f.Limits.Execution)
+-		state, _ = add64(state, f.Limits.State)
++		var overflow bool
++		if execution, overflow = add64(execution, f.Limits.Execution); overflow {
++			return math.MaxUint64
++		}
++		if state, overflow = add64(state, f.Limits.State); overflow {
++			return math.MaxUint64
++		}
++	}
++	standard, overflow := add64(intrinsic, execution)
++	if overflow {
++		return math.MaxUint64
++	}
++	if standard, overflow = add64(standard, state); overflow {
++		return math.MaxUint64
++	}
++	floorTotal, overflow := add64(floor, state)
++	if overflow {
++		return math.MaxUint64
+ 	}
+-	standard, _ := add64(intrinsic, execution)
+-	standard, _ = add64(standard, state)
+-	floorTotal, _ := add64(floor, state)
+ 	return max(standard, floorTotal)
+ }
+ 
+diff --git a/core/types/tx_frame_test.go b/core/types/tx_frame_test.go
+index a595b2b..5c9febe 100644
+--- a/core/types/tx_frame_test.go
++++ b/core/types/tx_frame_test.go
+@@ -22,6 +22,7 @@ import (
+ 	"crypto/elliptic"
+ 	"crypto/rand"
+ 	"encoding/json"
++	"math"
+ 	"math/big"
+ 	"testing"
+ 
+@@ -222,6 +223,12 @@ func TestFrameTxValidateStatic(t *testing.T) {
+ 		{"gas cap", func(tx *FrameTx) {
+ 			tx.Frames[1].Limits.Execution = params.MaxTxGas // intrinsic+exec > cap
+ 		}, ErrFrameTxGasLimitHigh},
++		{"execution gas overflow", func(tx *FrameTx) {
++			tx.Frames[1].Limits.Execution = math.MaxUint64 // intrinsic+exec wraps
++		}, ErrFrameTxGasOverflow},
++		{"state gas overflow", func(tx *FrameTx) {
++			tx.Frames[1].Limits.State = math.MaxUint64 // floor+state wraps
++		}, ErrFrameTxGasOverflow},
+ 	}
+ 	for _, tc := range tests {
+ 		t.Run(tc.name, func(t *testing.T) {

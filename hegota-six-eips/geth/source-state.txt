@@ -1,0 +1,25 @@
+client: geth
+source_path: /home/tanmay/xdc-fix-work/geth-six-eips
+branch: fix/aryan-eip-audit-findings
+head: b45b2bc48d3c6be29700b5579f4a2defe3c3def2
+head_subject: core: merge EIP-8272 and EIP-7906 onto the 8141/8250/8151/8298 stack
+remote: fork	https://github.com/dhanawadetanmay6-ctrl/xdc-go-ethereum-hegota.git (fetch) fork	https://github.com/dhanawadetanmay6-ctrl/xdc-go-ethereum-hegota.git (push) 
+collected_utc: 2026-12-06T17:16:04Z
+tracked_modified: 9
+untracked_count: 4
+--- tracked diffstat ---
+ core/frame_transition.go     |   6 ++
+ core/frame_tx_opcode_test.go |  41 ++++++++++++-
+ core/frame_tx_test.go        | 134 +++++++++++++++++++++++++++++++++++++++++++
+ core/state_processor.go      |   6 ++
+ core/types/receipt.go        |   7 ++-
+ core/types/receipt_test.go   |  26 +++++++++
+ core/types/transaction.go    |  22 +++++--
+ core/types/tx_frame.go       |  45 ++++++++++++---
+ core/types/tx_frame_test.go  |   7 +++
+ 9 files changed, 275 insertions(+), 19 deletions(-)
+--- untracked files ---
+cmd/hdump/main.go
+cmd/hegota-lab/main.go
+docs/audit/ARYAN_EIP_SECURITY_AUDIT_FINAL_REPORT.md
+docs/audit/ARYAN_EIP_SECURITY_AUDIT_SUMMARY.md

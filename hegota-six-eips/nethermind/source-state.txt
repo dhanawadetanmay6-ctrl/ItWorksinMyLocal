@@ -1,0 +1,14 @@
+client: nethermind
+source_path: /home/tanmay/nethermind-upstream
+branch: xdc/apothem-legacy-peering
+head: 58b2fb13a9ae37eaf5c434c385db1e927cb9e426
+head_subject: fix(tracing): align 4byteTracer and callTracer rejected-call, stack-overflow and SELFDESTRUCT diagnostics with Geth (#16023)
+remote: origin	https://github.com/NethermindEth/nethermind.git (fetch) [blob:none] origin	https://github.com/NethermindEth/nethermind.git (push) 
+collected_utc: 2026-12-06T17:16:03Z
+tracked_modified: 2
+untracked_count: 0
+--- tracked diffstat ---
+ src/Nethermind/Nethermind.Xdc.Test/XdcChainSpecTests.cs | 17 +++++++++++++++++
+ src/Nethermind/Nethermind.Xdc/XdcModule.cs              | 12 +++++++++---
+ 2 files changed, 26 insertions(+), 3 deletions(-)
+--- untracked files ---

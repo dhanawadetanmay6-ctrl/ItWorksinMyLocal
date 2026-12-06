@@ -1,0 +1,1049 @@
+diff --git a/config/src/main/java/org/hyperledger/besu/config/GenesisConfigOptions.java b/config/src/main/java/org/hyperledger/besu/config/GenesisConfigOptions.java
+index a0ddbbc..721ac28 100644
+--- a/config/src/main/java/org/hyperledger/besu/config/GenesisConfigOptions.java
++++ b/config/src/main/java/org/hyperledger/besu/config/GenesisConfigOptions.java
+@@ -313,6 +313,52 @@ public interface GenesisConfigOptions {
+    * @return the Amsterdam time
+    */
+   OptionalLong getAmsterdamTime();
++  /**
++   * Gets Bogota/Hegota fork time (XDC 6-EIP bundle). No activation value implied.
++   */
++  OptionalLong getBogotaTime();
++
++  /**
++   * Gets EIP-8141 (Frame Transactions) time.
++   *
++   * @return the EIP-8141 time
++   */
++  OptionalLong getEip8141Time();
++
++  /**
++   * Gets EIP-8250 (Keyed Nonces) time.
++   *
++   * @return the EIP-8250 time
++   */
++  OptionalLong getEip8250Time();
++
++  /**
++   * Gets EIP-8272 (Recent Roots) time.
++   *
++   * @return the EIP-8272 time
++   */
++  OptionalLong getEip8272Time();
++
++  /**
++   * Gets EIP-7906 (Transaction Assertions) time.
++   *
++   * @return the EIP-7906 time
++   */
++  OptionalLong getEip7906Time();
++
++  /**
++   * Gets EIP-8151 (Account-Code Restricted ecRecover) time.
++   *
++   * @return the EIP-8151 time
++   */
++  OptionalLong getEip8151Time();
++
++  /**
++   * Gets EIP-8298 (SETCODEFROM) time.
++   *
++   * @return the EIP-8298 time
++   */
++  OptionalLong getEip8298Time();
+ 
+   /**
+    * Gets future eips time.
+diff --git a/config/src/main/java/org/hyperledger/besu/config/JsonGenesisConfigOptions.java b/config/src/main/java/org/hyperledger/besu/config/JsonGenesisConfigOptions.java
+index eeaa4ac..952d65f 100644
+--- a/config/src/main/java/org/hyperledger/besu/config/JsonGenesisConfigOptions.java
++++ b/config/src/main/java/org/hyperledger/besu/config/JsonGenesisConfigOptions.java
+@@ -358,6 +358,41 @@ public class JsonGenesisConfigOptions implements GenesisConfigOptions {
+     return getOptionalLong("amsterdamtime");
+   }
+ 
++  @Override
++  public OptionalLong getBogotaTime() {
++    return getOptionalLong("bogotatime");
++  }
++
++  @Override
++  public OptionalLong getEip8141Time() {
++    return getOptionalLong("eip8141time");
++  }
++
++  @Override
++  public OptionalLong getEip8250Time() {
++    return getOptionalLong("eip8250time");
++  }
++
++  @Override
++  public OptionalLong getEip8272Time() {
++    return getOptionalLong("eip8272time");
++  }
++
++  @Override
++  public OptionalLong getEip7906Time() {
++    return getOptionalLong("eip7906time");
++  }
++
++  @Override
++  public OptionalLong getEip8151Time() {
++    return getOptionalLong("eip8151time");
++  }
++
++  @Override
++  public OptionalLong getEip8298Time() {
++    return getOptionalLong("eip8298time");
++  }
++
+   @Override
+   public OptionalLong getFutureEipsTime() {
+     return getOptionalLong("futureeipstime");
+@@ -473,6 +508,13 @@ public class JsonGenesisConfigOptions implements GenesisConfigOptions {
+     getBpo4Time().ifPresent(l -> builder.put("bpo4Time", l));
+     getBpo5Time().ifPresent(l -> builder.put("bpo5Time", l));
+     getAmsterdamTime().ifPresent(l -> builder.put("amsterdamTime", l));
++    getBogotaTime().ifPresent(l -> builder.put("bogotaTime", l));
++    getEip8141Time().ifPresent(l -> builder.put("eip8141Time", l));
++    getEip8250Time().ifPresent(l -> builder.put("eip8250Time", l));
++    getEip8272Time().ifPresent(l -> builder.put("eip8272Time", l));
++    getEip7906Time().ifPresent(l -> builder.put("eip7906Time", l));
++    getEip8151Time().ifPresent(l -> builder.put("eip8151Time", l));
++    getEip8298Time().ifPresent(l -> builder.put("eip8298Time", l));
+     getTerminalBlockNumber().ifPresent(l -> builder.put("terminalBlockNumber", l));
+     getTerminalBlockHash()
+         .ifPresent(h -> builder.put("terminalBlockHash", h.getBytes().toHexString()));
+@@ -614,6 +656,12 @@ public class JsonGenesisConfigOptions implements GenesisConfigOptions {
+             getBpo4Time(),
+             getBpo5Time(),
+             getAmsterdamTime(),
++            getEip8141Time(),
++            getEip8250Time(),
++            getEip8272Time(),
++            getEip7906Time(),
++            getEip8151Time(),
++            getEip8298Time(),
+             getFutureEipsTime(),
+             getExperimentalEipsTime());
+     // when adding forks add an entry to ${REPO_ROOT}/config/src/test/resources/all_forks.json
+diff --git a/config/src/main/java/org/hyperledger/besu/config/StubGenesisConfigOptions.java b/config/src/main/java/org/hyperledger/besu/config/StubGenesisConfigOptions.java
+index af63d1c..95f90e4 100644
+--- a/config/src/main/java/org/hyperledger/besu/config/StubGenesisConfigOptions.java
++++ b/config/src/main/java/org/hyperledger/besu/config/StubGenesisConfigOptions.java
+@@ -56,6 +56,13 @@ public class StubGenesisConfigOptions implements GenesisConfigOptions, Cloneable
+   private OptionalLong bpo4Time = OptionalLong.empty();
+   private OptionalLong bpo5Time = OptionalLong.empty();
+   private OptionalLong amsterdamTime = OptionalLong.empty();
++  private OptionalLong bogotaTime = OptionalLong.empty();
++  private OptionalLong eip8141Time = OptionalLong.empty();
++  private OptionalLong eip8250Time = OptionalLong.empty();
++  private OptionalLong eip8272Time = OptionalLong.empty();
++  private OptionalLong eip7906Time = OptionalLong.empty();
++  private OptionalLong eip8151Time = OptionalLong.empty();
++  private OptionalLong eip8298Time = OptionalLong.empty();
+ 
+   private OptionalLong futureEipsTime = OptionalLong.empty();
+   private OptionalLong experimentalEipsTime = OptionalLong.empty();
+@@ -284,6 +291,40 @@ public class StubGenesisConfigOptions implements GenesisConfigOptions, Cloneable
+     return amsterdamTime;
+   }
+ 
++  @Override
++  public OptionalLong getBogotaTime() {
++    return bogotaTime;
++  }
++  @Override
++  public OptionalLong getEip8141Time() {
++    return eip8141Time;
++  }
++
++  @Override
++  public OptionalLong getEip8250Time() {
++    return eip8250Time;
++  }
++
++  @Override
++  public OptionalLong getEip8272Time() {
++    return eip8272Time;
++  }
++
++  @Override
++  public OptionalLong getEip7906Time() {
++    return eip7906Time;
++  }
++
++  @Override
++  public OptionalLong getEip8151Time() {
++    return eip8151Time;
++  }
++
++  @Override
++  public OptionalLong getEip8298Time() {
++    return eip8298Time;
++  }
++
+   @Override
+   public OptionalLong getFutureEipsTime() {
+     return futureEipsTime;
+@@ -359,6 +400,13 @@ public class StubGenesisConfigOptions implements GenesisConfigOptions, Cloneable
+     getBpo4Time().ifPresent(l -> builder.put("bpo4Time", l));
+     getBpo5Time().ifPresent(l -> builder.put("bpo5Time", l));
+     getAmsterdamTime().ifPresent(l -> builder.put("amsterdamTime", l));
++    getBogotaTime().ifPresent(l -> builder.put("bogotaTime", l));
++    getEip8141Time().ifPresent(l -> builder.put("eip8141Time", l));
++    getEip8250Time().ifPresent(l -> builder.put("eip8250Time", l));
++    getEip8272Time().ifPresent(l -> builder.put("eip8272Time", l));
++    getEip7906Time().ifPresent(l -> builder.put("eip7906Time", l));
++    getEip8151Time().ifPresent(l -> builder.put("eip8151Time", l));
++    getEip8298Time().ifPresent(l -> builder.put("eip8298Time", l));
+     getFutureEipsTime().ifPresent(l -> builder.put("futureEipsTime", l));
+     getExperimentalEipsTime().ifPresent(l -> builder.put("experimentalEipsTime", l));
+     getTerminalBlockNumber().ifPresent(l -> builder.put("terminalBlockNumber", l));
+@@ -701,6 +749,41 @@ public class StubGenesisConfigOptions implements GenesisConfigOptions, Cloneable
+     return this;
+   }
+ 
++  public StubGenesisConfigOptions bogotaTime(final long timestamp) {
++    bogotaTime = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip8141Time(final long timestamp) {
++    eip8141Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip8250Time(final long timestamp) {
++    eip8250Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip8272Time(final long timestamp) {
++    eip8272Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip7906Time(final long timestamp) {
++    eip7906Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip8151Time(final long timestamp) {
++    eip8151Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
++  public StubGenesisConfigOptions eip8298Time(final long timestamp) {
++    eip8298Time = OptionalLong.of(timestamp);
++    return this;
++  }
++
+   /**
+    * Future EIPs Time block.
+    *
+diff --git a/config/src/test/java/org/hyperledger/besu/config/GenesisConfigOptionsTest.java b/config/src/test/java/org/hyperledger/besu/config/GenesisConfigOptionsTest.java
+index 6303eac..b8d8d38 100644
+--- a/config/src/test/java/org/hyperledger/besu/config/GenesisConfigOptionsTest.java
++++ b/config/src/test/java/org/hyperledger/besu/config/GenesisConfigOptionsTest.java
+@@ -242,6 +242,31 @@ class GenesisConfigOptionsTest {
+     assertThat(config.getAmsterdamTime()).hasValue(1670470144);
+   }
+ 
++  @Test
++  void shouldGetBogotaTime() {
++    final GenesisConfigOptions config = fromConfigOptions(singletonMap("bogotaTime", 1670470144));
++    assertThat(config.getBogotaTime()).hasValue(1670470144);
++  }
++
++  @Test
++  void shouldGetHegotaEipTimes() {
++    final GenesisConfigOptions config =
++        fromConfigOptions(
++            Map.of(
++                "eip8141Time", 1670470144,
++                "eip8250Time", 1670470145,
++                "eip8272Time", 1670470146,
++                "eip7906Time", 1670470147,
++                "eip8151Time", 1670470148,
++                "eip8298Time", 1670470149));
++    assertThat(config.getEip8141Time()).hasValue(1670470144);
++    assertThat(config.getEip8250Time()).hasValue(1670470145);
++    assertThat(config.getEip8272Time()).hasValue(1670470146);
++    assertThat(config.getEip7906Time()).hasValue(1670470147);
++    assertThat(config.getEip8151Time()).hasValue(1670470148);
++    assertThat(config.getEip8298Time()).hasValue(1670470149);
++  }
++
+   @Test
+   void shouldGetFutureEipsTime() {
+     final GenesisConfigOptions config = fromConfigOptions(singletonMap("futureEipsTime", 1337));
+@@ -282,6 +307,13 @@ class GenesisConfigOptionsTest {
+     assertThat(config.getBpo4Time()).isEmpty();
+     assertThat(config.getBpo5Time()).isEmpty();
+     assertThat(config.getAmsterdamTime()).isEmpty();
++    assertThat(config.getBogotaTime()).isEmpty();
++    assertThat(config.getEip8141Time()).isEmpty();
++    assertThat(config.getEip8250Time()).isEmpty();
++    assertThat(config.getEip8272Time()).isEmpty();
++    assertThat(config.getEip7906Time()).isEmpty();
++    assertThat(config.getEip8151Time()).isEmpty();
++    assertThat(config.getEip8298Time()).isEmpty();
+     assertThat(config.getFutureEipsTime()).isEmpty();
+     assertThat(config.getExperimentalEipsTime()).isEmpty();
+   }
+diff --git a/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java b/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java
+index 8b54a97..a9db58d 100644
+--- a/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java
++++ b/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java
+@@ -29,7 +29,9 @@ public enum TransactionType {
+   /** Blob transaction type. */
+   BLOB(0x03),
+   /** Eip7702 transaction type. */
+-  DELEGATE_CODE(0x04);
++  DELEGATE_CODE(0x04),
++  /** Frame transaction type (EIP-8141). */
++  FRAME(0x06);
+ 
+   private static final Set<TransactionType> ACCESS_LIST_SUPPORTED_TRANSACTION_TYPES =
+       EnumSet.of(ACCESS_LIST, EIP1559, BLOB, DELEGATE_CODE);
+diff --git a/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionCompleteResult.java b/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionCompleteResult.java
+index c4b4e3f..bb0ec5d 100644
+--- a/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionCompleteResult.java
++++ b/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionCompleteResult.java
+@@ -132,6 +132,10 @@ public class TransactionCompleteResult implements TransactionResult {
+       this.type = Quantity.create(0);
+       this.yParity = null;
+       this.v = Quantity.create(transaction.getV());
++    } else if (transactionType == TransactionType.FRAME) {
++      this.type = Quantity.create(transactionType.getSerializedType());
++      this.yParity = null;
++      this.v = null;
+     } else {
+       this.type = Quantity.create(transactionType.getSerializedType());
+       this.yParity = Quantity.create(transaction.getYParity());
+diff --git a/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionPendingResult.java b/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionPendingResult.java
+index 3ae1ba5..5086ce7 100644
+--- a/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionPendingResult.java
++++ b/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionPendingResult.java
+@@ -110,6 +110,10 @@ public class TransactionPendingResult implements TransactionResult {
+       this.type = Quantity.create(0);
+       this.yParity = null;
+       this.v = Quantity.create(transaction.getV());
++    } else if (transactionType == TransactionType.FRAME) {
++      this.type = Quantity.create(transactionType.getSerializedType());
++      this.yParity = null;
++      this.v = null;
+     } else {
+       this.type = Quantity.create(transactionType.getSerializedType());
+       this.yParity = Quantity.create(transaction.getYParity());
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java
+index 2b97685..fd09564 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java
+@@ -106,6 +106,7 @@ public class Transaction
+   private final Optional<List<AccessListEntry>> maybeAccessList;
+ 
+   private final Optional<BigInteger> chainId;
++  private final Optional<FrameTransaction> frameTransaction;
+ 
+   // Caches a "hash" of a portion of the transaction used for sender recovery.
+   // Note that this hash does not include the transaction signature, so it does not
+@@ -207,6 +208,7 @@ public class Transaction
+       final Optional<List<VersionedHash>> versionedHashes,
+       final Optional<BlobsWithCommitments> blobsWithCommitments,
+       final Optional<List<CodeDelegation>> maybeCodeDelegationList,
++      final Optional<FrameTransaction> frameTransaction,
+       final Optional<Bytes> rawRlp,
+       final Optional<Hash> hash,
+       final Optional<Integer> sizeForAnnouncement,
+@@ -252,6 +254,10 @@ public class Transaction
+             maybeCodeDelegationList.isPresent(),
+             "Must specify code delegation authorizations for code delegation transaction");
+       }
++      if (Objects.equals(transactionType, TransactionType.FRAME)) {
++        checkArgument(
++            frameTransaction.isPresent(), "Must specify frame payload for frame transaction");
++      }
+     }
+ 
+     this.transactionType = transactionType;
+@@ -268,6 +274,7 @@ public class Transaction
+     this.maybeAccessList = maybeAccessList;
+     this.sender = sender;
+     this.chainId = chainId;
++    this.frameTransaction = frameTransaction;
+     this.versionedHashes = versionedHashes;
+     this.blobsWithCommitments = blobsWithCommitments;
+     this.maybeCodeDelegationList = maybeCodeDelegationList;
+@@ -472,6 +479,9 @@ public class Transaction
+   }
+ 
+   private Address computeSender() {
++    if (transactionType == TransactionType.FRAME) {
++      throw new IllegalStateException("FRAME transaction sender must be provided");
++    }
+     final SECPPublicKey publicKey =
+         signatureAlgorithm
+             .recoverPublicKeyFromSignature(getOrComputeSenderRecoveryHash(), signature)
+@@ -759,6 +769,10 @@ public class Transaction
+     return maybeCodeDelegationList;
+   }
+ 
++  public Optional<FrameTransaction> getFrameTransaction() {
++    return frameTransaction;
++  }
++
+   @Override
+   public int codeDelegationListSize() {
+     return maybeCodeDelegationList.map(List::size).orElse(0);
+@@ -901,6 +915,14 @@ public class Transaction
+                       () ->
+                           new IllegalStateException(
+                               "Developer error: the transaction should be guaranteed to have a code delegations here")));
++          case FRAME ->
++              RLP.encode(
++                  rlpOutput -> {
++                    rlpOutput.startList();
++                    rlpOutput.writeBigIntegerScalar(chainId.orElseThrow());
++                    rlpOutput.writeLongScalar(nonce);
++                    rlpOutput.endList();
++                  });
+         };
+     return preimage;
+   }
+@@ -1247,6 +1269,7 @@ public class Transaction
+             detachedVersionedHashes,
+             detachedBlobsWithCommitments,
+             detachedCodeDelegationList,
++            frameTransaction,
+             Optional.empty(),
+             Optional.ofNullable(hash),
+             Optional.of(sizeForAnnouncement),
+@@ -1329,6 +1352,7 @@ public class Transaction
+     protected List<VersionedHash> versionedHashes = null;
+     private BlobsWithCommitments blobsWithCommitments;
+     protected Optional<List<CodeDelegation>> codeDelegationAuthorizations = Optional.empty();
++    protected Optional<FrameTransaction> frameTransaction = Optional.empty();
+     protected Bytes rawRlp = null;
+     private Optional<Hash> hash = Optional.empty();
+     private Optional<Integer> sizeForAnnouncement = Optional.empty();
+@@ -1498,6 +1522,7 @@ public class Transaction
+           Optional.ofNullable(versionedHashes),
+           Optional.ofNullable(blobsWithCommitments),
+           codeDelegationAuthorizations,
++          frameTransaction,
+           Optional.ofNullable(rawRlp),
+           hash,
+           sizeForAnnouncement,
+@@ -1560,5 +1585,11 @@ public class Transaction
+       this.codeDelegationAuthorizations = Optional.ofNullable(codeDelegations);
+       return this;
+     }
++
++    public Builder frameTransaction(final FrameTransaction frameTransaction) {
++      this.frameTransaction = Optional.ofNullable(frameTransaction);
++      return this;
++    }
++
+   }
+ }
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java
+index 23539c3..8d7da27 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java
+@@ -41,7 +41,8 @@ public class TransactionDecoder {
+               TransactionType.ACCESS_LIST, AccessListTransactionDecoder::decode,
+               TransactionType.EIP1559, EIP1559TransactionDecoder::decode,
+               TransactionType.BLOB, BlobTransactionDecoder::decode,
+-              TransactionType.DELEGATE_CODE, CodeDelegationTransactionDecoder::decode));
++              TransactionType.DELEGATE_CODE, CodeDelegationTransactionDecoder::decode,
++              TransactionType.FRAME, FrameTransactionDecoder::decode));
+ 
+   private static final EnumMap<TransactionType, Decoder> POOLED_TRANSACTION_DECODERS =
+       new EnumMap<>(Map.of(TransactionType.BLOB, BlobPooledTransactionDecoder::decode));
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java
+index 7d2b7b2..87247e4 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java
+@@ -41,7 +41,9 @@ public class TransactionEncoder {
+           TransactionType.BLOB,
+           BlobTransactionEncoder::encode,
+           TransactionType.DELEGATE_CODE,
+-          CodeDelegationTransactionEncoder::encode);
++          CodeDelegationTransactionEncoder::encode,
++          TransactionType.FRAME,
++          FrameTransactionEncoder::encode);
+ 
+   private static final ImmutableMap<TransactionType, Encoder> POOLED_TRANSACTION_ENCODERS =
+       ImmutableMap.of(TransactionType.BLOB, BlobPooledTransactionEncoder::encode);
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetPrecompiledContractRegistries.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetPrecompiledContractRegistries.java
+index 8d55f2b..7b0e1ab 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetPrecompiledContractRegistries.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetPrecompiledContractRegistries.java
+@@ -21,6 +21,7 @@ import static org.hyperledger.besu.evm.precompile.MainnetPrecompiledContracts.po
+ import static org.hyperledger.besu.evm.precompile.MainnetPrecompiledContracts.populateForIstanbul;
+ import static org.hyperledger.besu.evm.precompile.MainnetPrecompiledContracts.populateForOsaka;
+ import static org.hyperledger.besu.evm.precompile.MainnetPrecompiledContracts.populateForPrague;
++import static org.hyperledger.besu.evm.precompile.MainnetPrecompiledContracts.populateForBogota;
+ 
+ import org.hyperledger.besu.evm.precompile.PrecompileContractRegistry;
+ 
+@@ -69,6 +70,13 @@ public interface MainnetPrecompiledContractRegistries {
+     return registry;
+   }
+ 
++  static PrecompileContractRegistry bogota(
++      final PrecompiledContractConfiguration precompiledContractConfiguration) {
++    final PrecompileContractRegistry registry = new PrecompileContractRegistry();
++    populateForBogota(registry, precompiledContractConfiguration.getGasCalculator());
++    return registry;
++  }
++
+   static PrecompileContractRegistry futureEips(
+       final PrecompiledContractConfiguration precompiledContractConfiguration) {
+     final PrecompileContractRegistry registry = new PrecompileContractRegistry();
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecFactory.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecFactory.java
+index e106f53..40f3667 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecFactory.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecFactory.java
+@@ -341,6 +341,18 @@ public class MainnetProtocolSpecFactory {
+         metricsSystem);
+   }
+ 
++  public ProtocolSpecBuilder bogotaDefinition() {
++    return MainnetProtocolSpecs.bogotaDefinition(
++        chainId,
++        isRevertReasonEnabled,
++        genesisConfigOptions,
++        evmConfiguration,
++        miningConfiguration,
++        isParallelTxProcessingEnabled,
++        balConfiguration,
++        metricsSystem);
++  }
++
+   /**
+    * The "future" fork consists of EIPs that have been approved for Ethereum Mainnet but not
+    * scheduled for a fork. This is also known as "Eligible For Inclusion" (EFI) or "Considered for
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecs.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecs.java
+index 0eadce9..06d7bdb 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecs.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetProtocolSpecs.java
+@@ -17,6 +17,7 @@ package org.hyperledger.besu.ethereum.mainnet;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.AMSTERDAM;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.ARROW_GLACIER;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BERLIN;
++import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BOGOTA;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO1;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO2;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO3;
+@@ -1261,7 +1262,7 @@ public abstract class MainnetProtocolSpecs {
+     return builder.hardforkId(hardforkId);
+   }
+ 
+-  static ProtocolSpecBuilder futureEipsDefinition(
++  static ProtocolSpecBuilder bogotaDefinition(
+       final Optional<BigInteger> chainId,
+       final boolean enableRevertReason,
+       final GenesisConfigOptions genesisConfigOptions,
+@@ -1279,6 +1280,49 @@ public abstract class MainnetProtocolSpecs {
+             isParallelTxProcessingEnabled,
+             balConfiguration,
+             metricsSystem)
++        .evmBuilder(
++            (gasCalculator, __) ->
++                MainnetEVMs.bogota(
++                    gasCalculator, chainId.orElse(BigInteger.ZERO), evmConfiguration))
++        .transactionValidatorFactoryBuilder(
++            (evm, gasLimitCalculator, feeMarket) ->
++                new TransactionValidatorFactory(
++                    evm.getGasCalculator(),
++                    gasLimitCalculator,
++                    feeMarket,
++                    true,
++                    chainId,
++                    Set.of(
++                        TransactionType.FRONTIER,
++                        TransactionType.ACCESS_LIST,
++                        TransactionType.EIP1559,
++                        TransactionType.BLOB,
++                        TransactionType.DELEGATE_CODE,
++                        TransactionType.FRAME),
++                    Set.of(BlobType.KZG_CELL_PROOFS),
++                    evm.getMaxInitcodeSize()))
++        .precompileContractRegistryBuilder(MainnetPrecompiledContractRegistries::bogota)
++        .hardforkId(BOGOTA);
++  }
++
++  static ProtocolSpecBuilder futureEipsDefinition(
++      final Optional<BigInteger> chainId,
++      final boolean enableRevertReason,
++      final GenesisConfigOptions genesisConfigOptions,
++      final EvmConfiguration evmConfiguration,
++      final MiningConfiguration miningConfiguration,
++      final boolean isParallelTxProcessingEnabled,
++      final BalConfiguration balConfiguration,
++      final MetricsSystem metricsSystem) {
++    return bogotaDefinition(
++            chainId,
++            enableRevertReason,
++            genesisConfigOptions,
++            evmConfiguration,
++            miningConfiguration,
++            isParallelTxProcessingEnabled,
++            balConfiguration,
++            metricsSystem)
+         .precompileContractRegistryBuilder(MainnetPrecompiledContractRegistries::futureEips)
+         .hardforkId(FUTURE_EIPS);
+   }
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java
+index bc58ca2..3bac741 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java
+@@ -226,6 +226,19 @@ public class MainnetTransactionProcessor {
+       final MutableAccount sender = worldState.getOrCreateSenderAccount(senderAddress);
+       accessLocationTracker.ifPresent(t -> t.addTouchedAccount(senderAddress));
+ 
++      if (transaction.getType() == TransactionType.FRAME) {
++        return FrameTransactionProcessor.process(
++            this,
++            worldState,
++            blockHeader,
++            transaction,
++            miningBeneficiary,
++            operationTracer,
++            blockHashLookup,
++            feeMarket,
++            blobGasPrice);
++      }
++
+       validationResult =
+           transactionValidator.validateForSender(transaction, sender, transactionValidationParams);
+       if (!validationResult.isValid()) {
+@@ -718,7 +731,11 @@ public class MainnetTransactionProcessor {
+     return builder.toString();
+   }
+ 
+-  private Code processCodeFromAccount(
++  Code getCodeFromAccount(final WorldUpdater worldUpdater, final Account contract) {
++    return processCodeFromAccount(worldUpdater, new HashSet<>(), contract, Optional.empty());
++  }
++
++  Code processCodeFromAccount(
+       final WorldUpdater worldUpdater,
+       final Set<Address> warmAddressList,
+       final Account contract,
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java
+index 40e5e1c..a77fb7f 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java
+@@ -144,6 +144,13 @@ public class MainnetTransactionValidator implements TransactionValidator {
+       }
+     }
+ 
++    if (transactionType == TransactionType.FRAME) {
++      ValidationResult<TransactionInvalidReason> frameValidation = validateFrameTransaction(transaction);
++      if (!frameValidation.isValid()) {
++        return frameValidation;
++      }
++    }
++
+     return validateCostAndFee(transaction, baseFee, blobFee, transactionValidationParams);
+   }
+ 
+@@ -199,6 +206,43 @@ public class MainnetTransactionValidator implements TransactionValidator {
+         || transaction.getCodeDelegationList().get().isEmpty();
+   }
+ 
++  private static ValidationResult<TransactionInvalidReason> validateFrameTransaction(
++      final Transaction transaction) {
++    final var ftOpt = transaction.getFrameTransaction();
++    if (ftOpt.isEmpty()) {
++      return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME payload missing");
++    }
++    final var ft = ftOpt.get();
++    if (ft.frames().isEmpty() || ft.frames().size() > org.hyperledger.besu.ethereum.core.FrameTransaction.MAX_FRAMES) {
++      return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME frame count invalid");
++    }
++    boolean seenAssert = false;
++    for (int i = 0; i < ft.frames().size(); i++) {
++      final var f = ft.frames().get(i);
++      if (f.mode() < 0 || f.mode() > 3) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME mode invalid");
++      }
++      if (f.mode() == org.hyperledger.besu.ethereum.core.TxFrame.MODE_ASSERT) {
++        seenAssert = true;
++      } else if (seenAssert) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "ASSERT must be suffix");
++      }
++      if ((f.flags() & ~org.hyperledger.besu.ethereum.core.TxFrame.FLAG_VALID_MASK) != 0) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME flags invalid");
++      }
++      if (f.mode() != org.hyperledger.besu.ethereum.core.TxFrame.MODE_SENDER && !f.value().isZero()) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "non-SENDER frame cannot carry value");
++      }
++      if (f.gasLimit() < 0) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME gas overflow");
++      }
++      if (f.isAtomicBatch() && (i + 1 >= ft.frames().size() || ft.frames().get(i + 1).mode() == org.hyperledger.besu.ethereum.core.TxFrame.MODE_VERIFY || ft.frames().get(i + 1).mode() == org.hyperledger.besu.ethereum.core.TxFrame.MODE_ASSERT)) {
++        return ValidationResult.invalid(TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME atomic batch invalid");
++      }
++    }
++    return ValidationResult.valid();
++  }
++
+   private ValidationResult<TransactionInvalidReason> validateCostAndFee(
+       final Transaction transaction,
+       final Optional<Wei> maybeBaseFee,
+@@ -357,6 +401,20 @@ public class MainnetTransactionValidator implements TransactionValidator {
+           "replay protected signatures is not supported");
+     }
+ 
++    if (transaction.getType() == TransactionType.FRAME) {
++      if (transaction.getFrameTransaction().isEmpty()) {
++        return ValidationResult.invalid(
++            TransactionInvalidReason.INVALID_TRANSACTION_FORMAT, "FRAME transaction missing payload");
++      }
++      try {
++        transaction.getSender();
++      } catch (final RuntimeException e) {
++        return ValidationResult.invalid(
++            TransactionInvalidReason.INVALID_SIGNATURE, "FRAME transaction sender missing");
++      }
++      return ValidationResult.valid();
++    }
++
+     final SECPSignature signature = transaction.getSignature();
+     final BigInteger halfCurveOrder = SignatureAlgorithmFactory.getInstance().getHalfCurveOrder();
+     if (disallowSignatureMalleability && signature.getS().compareTo(halfCurveOrder) > 0) {
+diff --git a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/milestones/MilestoneDefinitions.java b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/milestones/MilestoneDefinitions.java
+index e067943..0ade14d 100644
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/milestones/MilestoneDefinitions.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/milestones/MilestoneDefinitions.java
+@@ -144,6 +144,10 @@ public class MilestoneDefinitions {
+             MainnetHardforkId.AMSTERDAM,
+             config.getAmsterdamTime(),
+             specFactory::amsterdamDefinition),
++        createTimestampMilestone(
++            MainnetHardforkId.BOGOTA,
++            config.getBogotaTime(),
++            specFactory::bogotaDefinition),
+         createTimestampMilestone(
+             MainnetHardforkId.FUTURE_EIPS,
+             config.getFutureEipsTime(),
+diff --git a/ethereum/core/src/test/java/org/hyperledger/besu/ethereum/mainnet/ProtocolScheduleBuilderTest.java b/ethereum/core/src/test/java/org/hyperledger/besu/ethereum/mainnet/ProtocolScheduleBuilderTest.java
+index bdd5bbd..64af90f 100644
+--- a/ethereum/core/src/test/java/org/hyperledger/besu/ethereum/mainnet/ProtocolScheduleBuilderTest.java
++++ b/ethereum/core/src/test/java/org/hyperledger/besu/ethereum/mainnet/ProtocolScheduleBuilderTest.java
+@@ -22,6 +22,7 @@ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO1;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO2;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO3;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO4;
++import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BOGOTA;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BPO5;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.BYZANTIUM;
+ import static org.hyperledger.besu.datatypes.HardforkId.MainnetHardforkId.CANCUN;
+@@ -196,6 +197,7 @@ class ProtocolScheduleBuilderTest {
+   void milestoneForShouldQueryAllAvailableHardforks() {
+     final long BPO5_TIME = 1722333828L;
+     final long AMSTERDAM_TIME = BPO5_TIME + 1L;
++    final long BOGOTA_TIME = AMSTERDAM_TIME + 1L;
+ 
+     when(configOptions.getHomesteadBlockNumber()).thenReturn(OptionalLong.of(0));
+     when(configOptions.getByzantiumBlockNumber()).thenReturn(OptionalLong.of(0));
+@@ -214,6 +216,7 @@ class ProtocolScheduleBuilderTest {
+     when(configOptions.getBpo4Time()).thenReturn(OptionalLong.of(0));
+     when(configOptions.getBpo5Time()).thenReturn(OptionalLong.of(BPO5_TIME));
+     when(configOptions.getAmsterdamTime()).thenReturn(OptionalLong.of(AMSTERDAM_TIME));
++    when(configOptions.getBogotaTime()).thenReturn(OptionalLong.of(BOGOTA_TIME));
+     when(configOptions.getDepositContractAddress()).thenReturn(Optional.of(Address.ZERO));
+     when(configOptions.getConsolidationRequestContractAddress())
+         .thenReturn(Optional.of(Address.ZERO));
+@@ -267,6 +270,10 @@ class ProtocolScheduleBuilderTest {
+     final Optional<Long> maybeAmsterdamMileStone = protocolSchedule.milestoneFor(AMSTERDAM);
+     assertThat(maybeAmsterdamMileStone).isPresent();
+     assertThat(maybeAmsterdamMileStone.get()).isEqualTo(AMSTERDAM_TIME);
++
++    final Optional<Long> maybeBogotaMileStone = protocolSchedule.milestoneFor(BOGOTA);
++    assertThat(maybeBogotaMileStone).isPresent();
++    assertThat(maybeBogotaMileStone.get()).isEqualTo(BOGOTA_TIME);
+   }
+ 
+   @Test
+diff --git a/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java b/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java
+index 4c7a60b..c391fc2 100644
+--- a/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java
++++ b/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java
+@@ -160,6 +160,7 @@ public abstract class PendingTransaction
+           case EIP1559 -> computeEIP1559MemorySize();
+           case BLOB -> computeBlobMemorySize();
+           case DELEGATE_CODE -> computeDelegateCodeMemorySize();
++          case FRAME -> computeFrameMemorySize();
+         }
+         + PENDING_TRANSACTION_SHALLOW_SIZE;
+   }
+@@ -197,6 +198,16 @@ public abstract class PendingTransaction
+     return computeEIP1559MemorySize() + computeCodeDelegationListMemorySize();
+   }
+ 
++  private int computeFrameMemorySize() {
++    int size = computeEIP1559MemorySize();
++    if (transaction.getFrameTransaction().isPresent()) {
++      final var ft = transaction.getFrameTransaction().get();
++      size += ft.frames().size() * 128;
++      size += ft.signatures().size() * 160;
++    }
++    return size;
++  }
++
+   private int computeBlobWithCommitmentsMemorySize() {
+     final int blobCount = transaction.getBlobCount();
+ 
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/MainnetEVMs.java b/evm/src/main/java/org/hyperledger/besu/evm/MainnetEVMs.java
+index 278bee6..3950c94 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/MainnetEVMs.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/MainnetEVMs.java
+@@ -121,6 +121,9 @@ import org.hyperledger.besu.evm.operation.SarOperation;
+ import org.hyperledger.besu.evm.operation.SarOperationOptimized;
+ import org.hyperledger.besu.evm.operation.SelfBalanceOperation;
+ import org.hyperledger.besu.evm.operation.SelfDestructOperation;
++import org.hyperledger.besu.evm.operation.SetCodeFromOperation;
++import org.hyperledger.besu.evm.operation.TxTraceOperation;
++import org.hyperledger.besu.evm.operation.EventDataCopyOperation;
+ import org.hyperledger.besu.evm.operation.ShlOperation;
+ import org.hyperledger.besu.evm.operation.ShlOperationOptimized;
+ import org.hyperledger.besu.evm.operation.ShrOperation;
+@@ -1228,6 +1231,11 @@ public class MainnetEVMs {
+       final BigInteger chainID,
+       final EvmConfiguration evmConfiguration) {
+     registerAmsterdamOperations(registry, gasCalculator, chainID, evmConfiguration);
++    // EIP-8298
++    registry.put(new SetCodeFromOperation(gasCalculator));
++    // EIP-7906
++    registry.put(new TxTraceOperation(gasCalculator));
++    registry.put(new EventDataCopyOperation(gasCalculator));
+   }
+ 
+   /**
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/fluent/EvmSpec.java b/evm/src/main/java/org/hyperledger/besu/evm/fluent/EvmSpec.java
+index 9f5a2ea..0676fb0 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/fluent/EvmSpec.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/fluent/EvmSpec.java
+@@ -501,7 +501,7 @@ public final class EvmSpec {
+   public static EvmSpec bogota(final BigInteger chainId, final EvmConfiguration evmConfiguration) {
+     final EvmSpec evmSpec = new EvmSpec(MainnetEVMs.bogota(chainId, evmConfiguration));
+     evmSpec.precompileContractRegistry =
+-        MainnetPrecompiledContracts.prague(evmSpec.evm.getGasCalculator());
++        MainnetPrecompiledContracts.bogota(evmSpec.evm.getGasCalculator());
+     return evmSpec;
+   }
+ 
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/frame/MessageFrame.java b/evm/src/main/java/org/hyperledger/besu/evm/frame/MessageFrame.java
+index bdce7e3..d2beae5 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/frame/MessageFrame.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/frame/MessageFrame.java
+@@ -208,6 +208,7 @@ public class MessageFrame {
+   private Bytes returnData = Bytes.EMPTY;
+   private Code createdCode = null;
+   private final boolean isStatic;
++  private boolean frameTransactionAssertContext;
+ 
+   // Transaction state fields.
+   private final List<Log> logs = new ArrayList<>();
+@@ -480,6 +481,14 @@ public class MessageFrame {
+     return isStatic;
+   }
+ 
++  public boolean isFrameTransactionAssertContext() {
++    return frameTransactionAssertContext;
++  }
++
++  public void setFrameTransactionAssertContext(final boolean frameTransactionAssertContext) {
++    this.frameTransactionAssertContext = frameTransactionAssertContext;
++  }
++
+   /**
+    * Returns the memory size for specified memory access.
+    *
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/gascalculator/FrontierGasCalculator.java b/evm/src/main/java/org/hyperledger/besu/evm/gascalculator/FrontierGasCalculator.java
+index 52771a0..fd86e70 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/gascalculator/FrontierGasCalculator.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/gascalculator/FrontierGasCalculator.java
+@@ -131,6 +131,14 @@ public class FrontierGasCalculator implements GasCalculator {
+ 
+   @Override
+   public long transactionIntrinsicGasCost(final Transaction transaction, final long baselineGas) {
++    if (transaction.getType() == org.hyperledger.besu.datatypes.TransactionType.FRAME) {
++      final long frameCount = Math.max(1L, transaction.codeDelegationListSize());
++      // Baseline approximation: intrinsic base + per-frame cost + per-frame calldata floor.
++      long cost = clampedAdd(12_000L, clampedMultiply(frameCount, 475L));
++      cost = clampedAdd(cost, baselineGas);
++      cost = clampedAdd(cost, callDataCost(transaction.getPayload().size(), transaction.getPayloadZeroBytes()));
++      return cost;
++    }
+     final long dynamicIntrinsicGasCost = dynamicIntrinsicGasCost(transaction, baselineGas);
+ 
+     if (dynamicIntrinsicGasCost == Long.MIN_VALUE || dynamicIntrinsicGasCost == Long.MAX_VALUE) {
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/precompile/ECRECPrecompiledContract.java b/evm/src/main/java/org/hyperledger/besu/evm/precompile/ECRECPrecompiledContract.java
+index fb5a1cf..9b3332a 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/precompile/ECRECPrecompiledContract.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/precompile/ECRECPrecompiledContract.java
+@@ -20,8 +20,12 @@ import org.hyperledger.besu.crypto.SECPPublicKey;
+ import org.hyperledger.besu.crypto.SECPSignature;
+ import org.hyperledger.besu.crypto.SignatureAlgorithm;
+ import org.hyperledger.besu.crypto.SignatureAlgorithmFactory;
++import org.hyperledger.besu.datatypes.Address;
++import org.hyperledger.besu.evm.account.Account;
++import org.hyperledger.besu.evm.frame.ExceptionalHaltReason;
+ import org.hyperledger.besu.evm.frame.MessageFrame;
+ import org.hyperledger.besu.evm.gascalculator.GasCalculator;
++import org.hyperledger.besu.evm.worldstate.CodeDelegationHelper;
+ import org.hyperledger.besu.nativelib.secp256k1.LibSecp256k1;
+ import org.hyperledger.besu.nativelib.secp256k1.LibSecp256k1JNI;
+ 
+@@ -44,18 +48,33 @@ public class ECRECPrecompiledContract extends AbstractPrecompiledContract {
+ 
+   private static final Logger LOG = LoggerFactory.getLogger(ECRECPrecompiledContract.class);
+   private static final int V_BASE = 27;
++  // EIP-8038 account-access costs used by the EIP-8151 code check.
++  private static final long EIP8038_COLD_ACCOUNT_ACCESS = 3_000L;
++  private static final long EIP8038_WARM_ACCESS = 100L;
+   final SignatureAlgorithm signatureAlgorithm;
+   private static final String PRECOMPILE_NAME = "ECREC";
+   private static final Cache<Integer, PrecompileInputResultTuple> ecrecCache =
+       Caffeine.newBuilder().maximumSize(1000).build();
+ 
++  private final boolean eip8151Restricted;
++
+   /**
+    * Instantiates a new ECREC precompiled contract with the default signature algorithm.
+    *
+    * @param gasCalculator the gas calculator
+    */
+   public ECRECPrecompiledContract(final GasCalculator gasCalculator) {
+-    this(gasCalculator, SignatureAlgorithmFactory.getInstance());
++    this(gasCalculator, SignatureAlgorithmFactory.getInstance(), false);
++  }
++
++  /**
++   * Instantiates a new ECREC precompiled contract.
++   *
++   * @param gasCalculator the gas calculator
++   * @param eip8151Restricted whether EIP-8151 account-code restriction is active
++   */
++  public ECRECPrecompiledContract(final GasCalculator gasCalculator, final boolean eip8151Restricted) {
++    this(gasCalculator, SignatureAlgorithmFactory.getInstance(), eip8151Restricted);
+   }
+ 
+   /**
+@@ -66,8 +85,16 @@ public class ECRECPrecompiledContract extends AbstractPrecompiledContract {
+    */
+   public ECRECPrecompiledContract(
+       final GasCalculator gasCalculator, final SignatureAlgorithm signatureAlgorithm) {
++    this(gasCalculator, signatureAlgorithm, false);
++  }
++
++  public ECRECPrecompiledContract(
++      final GasCalculator gasCalculator,
++      final SignatureAlgorithm signatureAlgorithm,
++      final boolean eip8151Restricted) {
+     super(PRECOMPILE_NAME, gasCalculator);
+     this.signatureAlgorithm = signatureAlgorithm;
++    this.eip8151Restricted = eip8151Restricted;
+   }
+ 
+   @Override
+@@ -120,6 +147,13 @@ public class ECRECPrecompiledContract extends AbstractPrecompiledContract {
+     } else {
+       resultBytes = computeDefault(safeInput);
+     }
++
++    if (eip8151Restricted) {
++      // EIP-8151 is stateful: the result depends on the recovered account's code, so the result
++      // must not be cached by input alone.
++      return applyEip8151Restriction(messageFrame, resultBytes);
++    }
++
+     res =
+         new PrecompileInputResultTuple(
+             enableResultCaching ? input.copy() : input,
+@@ -131,6 +165,41 @@ public class ECRECPrecompiledContract extends AbstractPrecompiledContract {
+     return res.cachedResult();
+   }
+ 
++  /**
++   * Applies the EIP-8151 account-code restriction. After a successful recovery, charges the
++   * EIP-8038 code-check cost (cold/warm determined before the read, plus one WARM_ACCESS query
++   * fee), warms the recovered account, and then inspects its raw code. Recovery failure performs
++   * no state access and no additional charge.
++   */
++  private PrecompileContractResult applyEip8151Restriction(
++      final MessageFrame messageFrame, final Bytes resultBytes) {
++    if (resultBytes.isEmpty() || resultBytes.size() < 32) {
++      return PrecompileContractResult.success(resultBytes);
++    }
++    final Address recovered = Address.wrap(resultBytes.slice(12, 20));
++
++    final boolean warm = messageFrame.isAddressWarm(recovered);
++    final long accessCost = warm ? EIP8038_WARM_ACCESS : EIP8038_COLD_ACCOUNT_ACCESS;
++    final long cost = accessCost + EIP8038_WARM_ACCESS;
++    if (messageFrame.getRemainingGas() < cost) {
++      return PrecompileContractResult.halt(
++          Bytes.EMPTY, Optional.of(ExceptionalHaltReason.INSUFFICIENT_GAS));
++    }
++    messageFrame.decrementRemainingGas(cost);
++    messageFrame.warmUpAddress(recovered);
++
++    final Account account = messageFrame.getWorldUpdater().get(recovered);
++    if (account == null || !account.hasCode()) {
++      return PrecompileContractResult.success(resultBytes);
++    }
++    // EIP-7702 delegation indicator (0xef0100 || address) is allowed and never resolved.
++    final Bytes code = account.getCode();
++    if (CodeDelegationHelper.hasCodeDelegation(code)) {
++      return PrecompileContractResult.success(resultBytes);
++    }
++    return PrecompileContractResult.success(Bytes.EMPTY);
++  }
++
+   private boolean isK1PrecompileSpecificNativeAvailable() {
+     if (!SECP256K1.CURVE_NAME.equals(signatureAlgorithm.getCurveName())) {
+       return false;
+diff --git a/evm/src/main/java/org/hyperledger/besu/evm/precompile/MainnetPrecompiledContracts.java b/evm/src/main/java/org/hyperledger/besu/evm/precompile/MainnetPrecompiledContracts.java
+index 28d84ab..e9e6873 100644
+--- a/evm/src/main/java/org/hyperledger/besu/evm/precompile/MainnetPrecompiledContracts.java
++++ b/evm/src/main/java/org/hyperledger/besu/evm/precompile/MainnetPrecompiledContracts.java
+@@ -206,6 +206,31 @@ public interface MainnetPrecompiledContracts {
+     registry.put(P256_VERIFY, new P256VerifyPrecompiledContract(gasCalculator));
+   }
+ 
++  /**
++   * Bogota/Hegota XDC precompile contract registry (includes EIP-8151 restricted ecRecover).
++   *
++   * @param gasCalculator the gas calculator
++   * @return the precompile contract registry
++   */
++  static PrecompileContractRegistry bogota(final GasCalculator gasCalculator) {
++    PrecompileContractRegistry precompileContractRegistry = new PrecompileContractRegistry();
++    populateForBogota(precompileContractRegistry, gasCalculator);
++    return precompileContractRegistry;
++  }
++
++  /**
++   * Populate registry for Bogota/Hegota.
++   *
++   * @param registry the registry
++   * @param gasCalculator the gas calculator
++   */
++  static void populateForBogota(
++      final PrecompileContractRegistry registry, final GasCalculator gasCalculator) {
++    populateForOsaka(registry, gasCalculator);
++    // EIP-8151: account-code-restricted ecRecover.
++    registry.put(Address.ECREC, new ECRECPrecompiledContract(gasCalculator, true));
++  }
++
+   /**
+    * FutureEIPs precompile contract registry.
+    *

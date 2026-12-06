@@ -1,0 +1,50 @@
+client: besu
+source_path: /home/tanmay/src/besu-xdc
+branch: main
+head: 3021947faa5da90603c3f2c1529da84d08989e34
+head_subject: housekeeping: move trivy action from 0.35.0 to v0.35.0 (#10082)
+remote: origin	https://github.com/XDCIndia/besu-xdc.git (fetch) origin	https://github.com/XDCIndia/besu-xdc.git (push) 
+collected_utc: 2026-12-06T17:16:02Z
+tracked_modified: 24
+untracked_count: 14
+--- tracked diffstat ---
+ .../besu/config/GenesisConfigOptions.java          | 46 ++++++++++++
+ .../besu/config/JsonGenesisConfigOptions.java      | 48 +++++++++++++
+ .../besu/config/StubGenesisConfigOptions.java      | 83 ++++++++++++++++++++++
+ .../besu/config/GenesisConfigOptionsTest.java      | 32 +++++++++
+ .../besu/datatypes/TransactionType.java            |  4 +-
+ .../results/TransactionCompleteResult.java         |  4 ++
+ .../internal/results/TransactionPendingResult.java |  4 ++
+ .../besu/ethereum/core/Transaction.java            | 31 ++++++++
+ .../ethereum/core/encoding/TransactionDecoder.java |  3 +-
+ .../ethereum/core/encoding/TransactionEncoder.java |  4 +-
+ .../MainnetPrecompiledContractRegistries.java      |  8 +++
+ .../mainnet/MainnetProtocolSpecFactory.java        | 12 ++++
+ .../ethereum/mainnet/MainnetProtocolSpecs.java     | 46 +++++++++++-
+ .../mainnet/MainnetTransactionProcessor.java       | 19 ++++-
+ .../mainnet/MainnetTransactionValidator.java       | 58 +++++++++++++++
+ .../mainnet/milestones/MilestoneDefinitions.java   |  4 ++
+ .../mainnet/ProtocolScheduleBuilderTest.java       |  7 ++
+ .../eth/transactions/PendingTransaction.java       | 11 +++
+ .../java/org/hyperledger/besu/evm/MainnetEVMs.java |  8 +++
+ .../org/hyperledger/besu/evm/fluent/EvmSpec.java   |  2 +-
+ .../hyperledger/besu/evm/frame/MessageFrame.java   |  9 +++
+ .../evm/gascalculator/FrontierGasCalculator.java   |  8 +++
+ .../evm/precompile/ECRECPrecompiledContract.java   | 71 +++++++++++++++++-
+ .../precompile/MainnetPrecompiledContracts.java    | 25 +++++++
+ 24 files changed, 540 insertions(+), 7 deletions(-)
+--- untracked files ---
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/FrameTransaction.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/FrameTxFees.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/TxFrame.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/TxFrameSignature.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/FrameTransactionDecoder.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/FrameTransactionEncoder.java
+ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/FrameTransactionProcessor.java
+evm/src/main/java/org/hyperledger/besu/evm/operation/EventDataCopyOperation.java
+evm/src/main/java/org/hyperledger/besu/evm/operation/SetCodeFromOperation.java
+evm/src/main/java/org/hyperledger/besu/evm/operation/TxTraceOperation.java
+evm/src/main/java/org/hyperledger/besu/evm/recentroots/RecentRoots.java
+evm/src/test/java/org/hyperledger/besu/evm/operation/SetCodeFromOperationTest.java
+evm/src/test/java/org/hyperledger/besu/evm/precompile/ECRECPrecompiledContractEip8151Test.java
+evm/src/test/java/org/hyperledger/besu/evm/recentroots/RecentRootsTest.java
