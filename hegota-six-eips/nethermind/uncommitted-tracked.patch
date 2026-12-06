@@ -1,0 +1,51 @@
+diff --git a/src/Nethermind/Nethermind.Xdc.Test/XdcChainSpecTests.cs b/src/Nethermind/Nethermind.Xdc.Test/XdcChainSpecTests.cs
+index f13c3008f..47fc21dde 100644
+--- a/src/Nethermind/Nethermind.Xdc.Test/XdcChainSpecTests.cs
++++ b/src/Nethermind/Nethermind.Xdc.Test/XdcChainSpecTests.cs
+@@ -77,6 +77,23 @@ public class XdcChainSpecTests
+     private static ChainSpec LoadChainSpec(string chainSpecFile) =>
+         new ChainSpecFileLoader(new EthereumJsonSerializer(), LimboLogs.Instance).LoadEmbeddedOrFromFile(chainSpecFile);
+ 
++    [Test]
++    public void Apothem_chainspec_declares_chain_id_51_and_leaves_the_hegota_forks_unscheduled()
++    {
++        ChainSpec chainSpec = LoadChainSpec("xdc-testnet.json");
++
++        using (Assert.EnterMultipleScope())
++        {
++            Assert.That(chainSpec.ChainId, Is.EqualTo(51));
++            Assert.That(chainSpec.Parameters.Eip8141TransitionTimestamp, Is.Null);
++            Assert.That(chainSpec.Parameters.Eip8250TransitionTimestamp, Is.Null);
++            Assert.That(chainSpec.Parameters.Eip8272TransitionTimestamp, Is.Null);
++            Assert.That(chainSpec.Parameters.Eip7906TransitionTimestamp, Is.Null);
++            Assert.That(chainSpec.Parameters.Eip8151TransitionTimestamp, Is.Null);
++            Assert.That(chainSpec.Parameters.Eip8298TransitionTimestamp, Is.Null);
++        }
++    }
++
+     private static XdcChainSpecEngineParameters EngineParameters(ChainSpec chainSpec) =>
+         chainSpec.EngineChainSpecParametersProvider.GetChainSpecParameters<XdcChainSpecEngineParameters>();
+ }
+diff --git a/src/Nethermind/Nethermind.Xdc/XdcModule.cs b/src/Nethermind/Nethermind.Xdc/XdcModule.cs
+index 23b438afa..fd8e2846c 100644
+--- a/src/Nethermind/Nethermind.Xdc/XdcModule.cs
++++ b/src/Nethermind/Nethermind.Xdc/XdcModule.cs
+@@ -49,9 +49,15 @@ public class XdcModule : Module
+         builder
+             .AddModule(new XdcHeaderModule())
+             .AddDecorator<IRocksDbConfigFactory, XdcRocksDbConfigFactory>() // Register custom RocksDb config factory that handles XdcSnapshots without validation
+-            .AddProtocolHandler<P2P.XdcProtocolHandler>() // One factory per version; each intercepts the ETH protocol at its own version number
+-            .AddProtocolHandler<P2P.Xdc164ProtocolHandler>()
+-            .AddProtocolHandler<P2P.Xdc165ProtocolHandler>()
++            // Apothem peering fix: the XDC reference fleet (XDPoSChain v3.0.0-testnet-2) computes its
++            // EIP-2124 fork id over a fork-block set that is not reproducible from the published chainspec
++            // (observed fleet fork id 0x74a32537; no public config reproduces it). Negotiating the
++            // fork-id-carrying Xdc164/Xdc165 protocols therefore yields "InvalidForkId (IncompatibleOrStale)"
++            // and zero peers. Advertising only the legacy eth/100 handler (no fork ID in the handshake,
++            // the same mode the proven July-fixed 1.36.0+151fe96b build uses to sync this network) restores
++            // peering. Consensus and state-root validation are untouched. TODO(upstream): align
++            // XdcForkInfo.GetForkActivations with the reference GatherForks set, then re-enable 164/165.
++            .AddProtocolHandler<P2P.XdcProtocolHandler>() // legacy eth/100 only
+             .AddSingleton<ITxPool>(CreateTxPool)
+             .Intercept<ChainSpec>(CreateChainSpecLoader().ProcessChainSpec)
+             .AddSingleton<ISpecProvider, XdcChainSpecBasedSpecProvider>()

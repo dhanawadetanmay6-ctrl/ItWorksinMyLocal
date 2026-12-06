@@ -1,0 +1,803 @@
+From 444bcc3434d6d67acd3d8f1fa9ccdde24265c704 Mon Sep 17 00:00:00 2001
+From: Tanmay Dhanawade <dhanawadetanmay6@gmail.com>
+Date: Mon, 30 Nov 2026 08:43:50 +0000
+Subject: [PATCH 1/2] evm, txpool: implement EIP-8272 recent roots
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Add the recent root contract constants, the packed tuple encoding and
+the entry/storage key derivations, then wire the public mempool policy:
+the verifier frame's position in the validation prefix, the canonical
+code requirement, the slot window and entry predicates, and the two
+narrowly scoped SLOTNUM/SLOAD permissions in the prefix tracer.
+
+The head's EIP-7843 slot is now carried into prefix simulation, which
+previously simulated slot 0.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ crates/xone-builder/src/txpool/frame.rs | 132 ++++++++++
+ crates/xone-builder/src/txpool/mod.rs   |   8 +
+ crates/xone-evm/src/frame_sim.rs        |  36 ++-
+ crates/xone-evm/src/lib.rs              |   1 +
+ crates/xone-evm/src/recent_roots.rs     | 320 ++++++++++++++++++++++++
+ crates/xone-executor/src/frame_sim.rs   |  11 +-
+ crates/xone-node/src/services/pool.rs   |   4 +-
+ 7 files changed, 506 insertions(+), 6 deletions(-)
+ create mode 100644 crates/xone-evm/src/recent_roots.rs
+
+diff --git a/crates/xone-builder/src/txpool/frame.rs b/crates/xone-builder/src/txpool/frame.rs
+index ba974c2..e410a82 100644
+--- a/crates/xone-builder/src/txpool/frame.rs
++++ b/crates/xone-builder/src/txpool/frame.rs
+@@ -12,6 +12,7 @@ use xone_evm::frame::{
+     Checked, FrameTx, Mode, Scheme, APPROVE_EXECUTION, APPROVE_PAYMENT, APPROVE_SCOPE,
+     ATOMIC_BATCH, EXPIRY_VERIFIER,
+ };
++use xone_evm::recent_roots;
+ use xone_executor::frame_sim::SimHead;
+ use xone_state::StateRead;
+ 
+@@ -55,6 +56,8 @@ pub const EXPIRY_VERIFIER_CODE: &[u8] = &[
+ pub struct Prefix {
+     /// Deadline of a leading `expiry_verify` frame.
+     pub expiry: Option<u64>,
++    /// Index of a leading `recent_root_verify` frame (EIP-8272).
++    pub recent_root: Option<usize>,
+     /// Whether a `deploy` frame opens the prefix.
+     pub deploy: bool,
+     /// The target of the `pay` frame; `None` for `self_verify`, where the sender pays.
+@@ -87,6 +90,20 @@ pub fn prefix(f: &FrameTx) -> Result<Prefix, Error> {
+             i = 1;
+         }
+     }
++    let mut recent_root = None;
++    if frames
++        .get(i)
++        .is_some_and(recent_roots::is_recent_root_verifier)
++    {
++        recent_root = Some(i);
++        i += 1;
++    }
++    if frames
++        .get(i..)
++        .is_some_and(|rest| rest.iter().any(recent_roots::is_recent_root_verifier))
++    {
++        return refuse("duplicate recent root verifier frame");
++    }
+     let is_verify_on_sender = |k: usize, flags: u8| {
+         frames
+             .get(k)
+@@ -141,6 +158,7 @@ pub fn prefix(f: &FrameTx) -> Result<Prefix, Error> {
+     }
+     Ok(Prefix {
+         expiry,
++        recent_root,
+         deploy,
+         sponsor,
+         len,
+@@ -178,6 +196,15 @@ pub fn check_state<S: StateRead>(
+             return refuse("expired");
+         }
+     }
++    if p.recent_root.is_some() {
++        let Some(sim) = sim else {
++            return refuse("recent root verification needs pool simulation");
++        };
++        let Some(slot) = sim.head.slot else {
++            return refuse("recent root verification needs a head slot number");
++        };
++        check_recent_root(state, slot.saturating_add(1), f)?;
++    }
+     check_keyed_nonce(state, f)?;
+     let sender_code = code_hash(state, f.sender) != KECCAK256_EMPTY;
+     let sponsor_code = p
+@@ -272,6 +299,7 @@ impl Pool {
+             timestamp: self.head.time,
+             gas_limit: self.head.gas_limit,
+             base_fee: self.pending_base_fee(self.head.number).unwrap_or(0),
++            slot: self.head.slot_number,
+         }
+     }
+ 
+@@ -325,6 +353,36 @@ impl Pool {
+     }
+ }
+ 
++/// EIP-8272 public mempool predicates for the recent root verifier frame: the canonical code at
++/// `RECENT_ROOT_ADDRESS`, every reference strictly earlier than `current_slot` and inside the ring
++/// window, and every referenced entry hash present in the contract's storage.
++pub fn check_recent_root<S: StateRead>(
++    state: &S,
++    current_slot: u64,
++    f: &FrameTx,
++) -> Result<(), Error> {
++    if code_hash(state, recent_roots::RECENT_ROOT_ADDRESS) != recent_roots::recent_root_code_hash()
++    {
++        return refuse("recent root contract code is not canonical");
++    }
++    let Some(&i) = recent_roots::verifier_frames(f).first() else {
++        return Ok(());
++    };
++    let tuples = recent_roots::parse_recent_root_tuples(&f.frames[i].data)
++        .map_err(|_| Error::FrameTx("recent root data".into()))?;
++    for t in &tuples {
++        if recent_roots::stale(current_slot, t.slot) {
++            return refuse("recent root reference is stale");
++        }
++        let key = recent_roots::storage_key(t.source_id, recent_roots::ring_index(t.slot));
++        let stored = state.storage(recent_roots::RECENT_ROOT_ADDRESS, key);
++        if stored != U256::from_be_bytes(recent_roots::entry_hash(t.source_id, t.slot, t.root).0) {
++            return refuse("recent root entry mismatch");
++        }
++    }
++    Ok(())
++}
++
+ /// EIP-8250 keyed nonces: every key's sequence in the nonce manager must be the transaction's
+ /// (a `MAX_NONCE_SEQ` transaction needs unused keys), as `check_nonce_set` asks at execution.
+ /// A keyed transaction is never queued for a later sequence.
+@@ -454,6 +512,80 @@ mod tests {
+         )
+     }
+ 
++    fn rr_tuple(slot: u64) -> Vec<u8> {
++        let mut t = vec![0x11u8; 32];
++        t.extend_from_slice(&slot.to_be_bytes());
++        t.extend_from_slice(&[0x22u8; 32]);
++        t
++    }
++
++    fn rr_frame(slot: u64) -> Frame {
++        frame(
++            Mode::Verify,
++            0,
++            Some(xone_evm::recent_roots::RECENT_ROOT_ADDRESS),
++            &rr_tuple(slot),
++        )
++    }
++
++    /// The head state with the canonical contract and the entry for `slot`.
++    fn rr_state(slot: u64) -> St {
++        let source_id = B256::from_slice(&[0x11u8; 32]);
++        let root = B256::from_slice(&[0x22u8; 32]);
++        let key = xone_evm::recent_roots::storage_key(
++            source_id,
++            xone_evm::recent_roots::ring_index(slot),
++        );
++        let entry =
++            U256::from_be_bytes(xone_evm::recent_roots::entry_hash(source_id, slot, root).0);
++        let mut st = St::default();
++        st.0.insert(
++            xone_evm::recent_roots::RECENT_ROOT_ADDRESS,
++            with_code(
++                xone_evm::recent_roots::RECENT_ROOT_ADDRESS,
++                xone_evm::recent_roots::RECENT_ROOT_CODE,
++            )
++            .1,
++        );
++        st.1.insert((xone_evm::recent_roots::RECENT_ROOT_ADDRESS, key), entry);
++        st
++    }
++
++    #[test]
++    fn recent_root_verifier_prefix_and_predicates() {
++        let v = frame(Mode::Verify, APPROVE_SCOPE, None, &[]);
++        let p = prefix(&tx(vec![rr_frame(100), v.clone()], &[])).unwrap();
++        assert_eq!((p.recent_root, p.len, p.deploy), (Some(0), 2, false));
++
++        let exp = frame(
++            Mode::Verify,
++            0,
++            Some(EXPIRY_VERIFIER),
++            &9_999u64.to_be_bytes(),
++        );
++        let p = prefix(&tx(vec![exp, rr_frame(100), v.clone()], &[])).unwrap();
++        assert_eq!((p.recent_root, p.expiry, p.len), (Some(1), Some(9_999), 3));
++
++        assert!(prefix(&tx(vec![rr_frame(100), rr_frame(101), v.clone()], &[])).is_err());
++        assert!(prefix(&tx(vec![v, rr_frame(100)], &[])).is_err());
++
++        let f = tx(
++            vec![rr_frame(100), frame(Mode::Verify, APPROVE_SCOPE, None, &[])],
++            &[],
++        );
++        let st = rr_state(100);
++        assert!(check_recent_root(&st, 101, &f).is_ok());
++        assert!(check_recent_root(&st, 100, &f).is_err());
++        assert!(
++            check_recent_root(&st, 101 + xone_evm::recent_roots::RECENT_ROOT_LENGTH, &f).is_err()
++        );
++        assert!(check_recent_root(&St::default(), 101, &f).is_err());
++
++        let mut bad = rr_state(100);
++        bad.1.clear();
++        assert!(check_recent_root(&bad, 101, &f).is_err());
++    }
++
+     #[test]
+     fn recognized_prefixes() {
+         let v = |flags| frame(Mode::Verify, flags, None, &[]);
+diff --git a/crates/xone-builder/src/txpool/mod.rs b/crates/xone-builder/src/txpool/mod.rs
+index 4df589b..ff0bfc8 100644
+--- a/crates/xone-builder/src/txpool/mod.rs
++++ b/crates/xone-builder/src/txpool/mod.rs
+@@ -328,6 +328,8 @@ pub(crate) struct Head {
+     /// (Cancun, Prague, Osaka) are read at it. 0 until the node gives one.
+     pub(crate) time: u64,
+     pub(crate) gas_limit: u64,
++    /// EIP-7843 `slotNumber` of the head header; `None` when it carries none.
++    pub(crate) slot_number: Option<u64>,
+     /// The gas tables of geth `Config.Rules(head.Number, ..)` as xone-evm computes them, built once per head.
+     pub(crate) gas: IntrinsicTables,
+     pub(crate) rules: xone_evm::spec::XdcRules,
+@@ -345,6 +347,7 @@ impl Head {
+             number,
+             time,
+             gas_limit,
++            slot_number: None,
+             gas: IntrinsicTables::new(&r),
+             rules: r,
+         })
+@@ -757,6 +760,11 @@ impl Pool {
+         self.next_base_fee = next_base_fee;
+     }
+ 
++    /// EIP-8272: the head's EIP-7843 slot. Mempool validation simulates `slot + 1`.
++    pub fn set_head_slot(&mut self, slot: Option<u64>) {
++        self.head.slot_number = slot;
++    }
++
+     /// [`Self::set_head_info`] for the head the pool was built on, applied at once: a pool on a
+     /// chain that does not move yet (a node started on an imported chain, as Hive runs it) gates
+     /// the time forks at that head before any reset (#1500). Only for a new pool: a reset compares
+diff --git a/crates/xone-evm/src/frame_sim.rs b/crates/xone-evm/src/frame_sim.rs
+index 98b7d45..7a0d88f 100644
+--- a/crates/xone-evm/src/frame_sim.rs
++++ b/crates/xone-evm/src/frame_sim.rs
+@@ -5,6 +5,7 @@
+ use crate::frame::EXPIRY_VERIFIER;
+ use crate::handler::XdcCtx;
+ use crate::journal::StorageProbe;
++use crate::recent_roots::RECENT_ROOT_ADDRESS;
+ use alloy_primitives::{Address, B256, U256};
+ use revm::{
+     bytecode::opcode,
+@@ -37,9 +38,15 @@ pub struct PrefixRules {
+     violation: Option<String>,
+     /// Call depth inside the running frame (0 outside any call).
+     depth: usize,
+-    /// The frame running, and whether it is the deploy frame or the expiry verifier.
++    /// The frame running, and whether it is the deploy frame, the expiry verifier or the recent
++    /// root verifier.
+     in_deploy: bool,
+     in_expiry: bool,
++    in_recent_root: bool,
++    /// Index of the recent root verifier frame, when the prefix has one.
++    recent_root: Option<usize>,
++    /// The storage keys that frame may read.
++    recent_root_keys: HashSet<B256>,
+     /// The previous opcode was `GAS`.
+     after_gas: bool,
+ }
+@@ -59,6 +66,27 @@ impl PrefixRules {
+         self.precompiles = p.into_iter().collect();
+     }
+ 
++    /// EIP-8272: the index of the recent root verifier frame and the storage keys derived from
++    /// its tuples. Those keys are the only storage that frame may read.
++    pub fn set_recent_root(&mut self, frame: usize, keys: HashSet<B256>) {
++        self.recent_root = Some(frame);
++        self.recent_root_keys = keys;
++    }
++
++    /// Whether a top-level `SLOAD` in the recent root verifier frame reads a derived key.
++    fn recent_root_sload(&self, storage: Address, key: Option<U256>) -> bool {
++        if !(self.in_recent_root && self.depth == 1 && storage == RECENT_ROOT_ADDRESS) {
++            return storage == self.sender;
++        }
++        key.is_some_and(|k| self.recent_root_keys.contains(&B256::from(k.to_be_bytes())))
++    }
++
++    /// EIP-8272: `SLOTNUM` and the derived `SLOAD` are allowed only at the top level of the
++    /// canonical recent root verifier frame.
++    fn recent_root_top(&self) -> bool {
++        self.in_recent_root && self.depth == 1
++    }
++
+     /// The first rule the run broke, if any.
+     pub fn violation(&self) -> Option<&str> {
+         self.violation.as_deref()
+@@ -155,16 +183,16 @@ impl<DB: Database + StorageProbe> Inspector<XdcCtx<DB>, EthInterpreter> for Pref
+             | opcode::GASLIMIT
+             | opcode::BASEFEE
+             | opcode::BLOBBASEFEE
+-            | opcode::SLOTNUM
+             | opcode::INVALID
+             | opcode::SELFDESTRUCT
+             | opcode::BALANCE
+             | opcode::SELFBALANCE => self.fail(format!("banned opcode 0x{op:02x}")),
++            opcode::SLOTNUM if !self.recent_root_top() => self.fail("banned opcode SLOTNUM"),
+             opcode::TIMESTAMP if !self.in_expiry => self.fail("banned opcode TIMESTAMP"),
+             opcode::CREATE | opcode::CREATE2 | SETDELEGATE if !self.in_deploy => {
+                 self.fail(format!("opcode 0x{op:02x} outside the deploy frame"));
+             }
+-            opcode::SLOAD if storage != self.sender => {
++            opcode::SLOAD if !self.recent_root_sload(storage, interp.stack.peek(0).ok()) => {
+                 self.fail("storage read outside the sender");
+             }
+             opcode::SSTORE if !(self.in_deploy && storage == self.sender) => {
+@@ -195,6 +223,8 @@ impl<DB: Database + StorageProbe> Inspector<XdcCtx<DB>, EthInterpreter> for Pref
+             });
+             self.in_deploy = cur.is_some_and(|(n, _)| Some(n) == self.deploy);
+             self.in_expiry = cur.is_some_and(|(_, t)| t == EXPIRY_VERIFIER);
++            self.in_recent_root =
++                cur.is_some_and(|(n, t)| Some(n) == self.recent_root && t == RECENT_ROOT_ADDRESS);
+             self.after_gas = false;
+             if i.transfers_value() {
+                 self.fail("a prefix frame carries value");
+diff --git a/crates/xone-evm/src/lib.rs b/crates/xone-evm/src/lib.rs
+index 1d5629a..55bfc9d 100644
+--- a/crates/xone-evm/src/lib.rs
++++ b/crates/xone-evm/src/lib.rs
+@@ -25,6 +25,7 @@ pub mod handler;
+ pub mod journal;
+ pub mod kzg;
+ pub mod precompiles;
++pub mod recent_roots;
+ pub mod route;
+ pub mod spec;
+ pub mod special;
+diff --git a/crates/xone-evm/src/recent_roots.rs b/crates/xone-evm/src/recent_roots.rs
+new file mode 100644
+index 0000000..87db64a
+--- /dev/null
++++ b/crates/xone-evm/src/recent_roots.rs
+@@ -0,0 +1,320 @@
++//! EIP-8272 recent roots: the contract constants, the packed tuple encoding, the entry and
++//! storage key derivations, and the shape of the recent root verifier frame.
++//!
++//! Consensus adds no rule on top of EIP-8141: the verifier is an ordinary `VERIFY` frame and
++//! `RECENT_ROOT_CODE` is ordinary contract code. These helpers serve public mempool admission
++//! and dependency indexing.
++
++use alloy_primitives::{address, hex, keccak256, Address, B256};
++
++use crate::frame::{Frame, FrameTx, Mode};
++
++/// `RECENT_ROOT_LENGTH`: entries in each root source's ring buffer.
++pub const RECENT_ROOT_LENGTH: u64 = 8192;
++/// `RECENT_ROOT_USABLE_WINDOW`: the oldest referenceable age, `RECENT_ROOT_LENGTH - 1`.
++pub const RECENT_ROOT_USABLE_WINDOW: u64 = RECENT_ROOT_LENGTH - 1;
++/// `MAX_RECENT_ROOT_REFERENCES`: tuples in one validation operation.
++pub const MAX_RECENT_ROOT_REFERENCES: usize = 16;
++/// `RECENT_ROOT_TUPLE_BYTES`: packed size of one `(source_id, slot, root)` tuple.
++pub const RECENT_ROOT_TUPLE_BYTES: usize = 72;
++/// `RECENT_ROOT_ADDRESS`: host of the recent root contract.
++pub const RECENT_ROOT_ADDRESS: Address = address!("8272d9679689ea2f307140cdf9002d27dc00ffff");
++
++/// `RECENT_ROOT_CODE`: the runtime code of the recent root contract.
++pub const RECENT_ROOT_CODE: &[u8] = &hex!(
++    "346100ba57366040146100c05736604836066100ba5780156100ba5761048081116100ba574b6000\
++     5b602081013560c01c828110156100ba5780830361200011156100ba577f8f42481679c8e6fefa04\
++     0974b3c905e0ce3f2e464ba93acdb074a41181617efc60005260488260203760686000207fbdc897\
++     da2177d260ff5f4be5d4b2aad43f89c3347a305b584fa5a2546d053daa60005290611fff1660c01b\
++     60405260486000205414156100ba5760480182811061002857005b60006000fd5b33600052602060\
++     006020376034600c20807f8f42481679c8e6fefa040974b3c905e0ce3f2e464ba93acdb074a411\
++     81617efc6040524b606852606052602060206088376068604020817fbdc897da2177d260ff5f4b\
++     e5d4b2aad43f89c3347a305b584fa5a2546d053daa60a852611fff4b1660d05260c852604860a8\
++     205500"
++);
++
++/// `RECENT_ROOT_ENTRY` domain separator.
++pub const RECENT_ROOT_ENTRY_DOMAIN: &[u8] = b"RECENT_ROOT_ENTRY";
++/// `RECENT_ROOT_STORAGE` domain separator.
++pub const RECENT_ROOT_STORAGE_DOMAIN: &[u8] = b"RECENT_ROOT_STORAGE";
++
++/// `keccak256(RECENT_ROOT_CODE)`.
++pub fn recent_root_code_hash() -> B256 {
++    keccak256(RECENT_ROOT_CODE)
++}
++
++/// One packed `(source_id, slot, root)` validation tuple.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct RecentRootTuple {
++    pub source_id: B256,
++    pub slot: u64,
++    pub root: B256,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum RecentRootDataError {
++    /// Empty calldata is not a validation operation.
++    Empty,
++    /// A length that is not a multiple of [`RECENT_ROOT_TUPLE_BYTES`].
++    Length,
++    /// More than [`MAX_RECENT_ROOT_REFERENCES`] tuples.
++    TooMany,
++}
++
++/// Decodes a validation operation: 1..=16 packed 72-byte tuples, no selector or length prefix.
++pub fn parse_recent_root_tuples(data: &[u8]) -> Result<Vec<RecentRootTuple>, RecentRootDataError> {
++    if data.is_empty() {
++        return Err(RecentRootDataError::Empty);
++    }
++    if data.len() % RECENT_ROOT_TUPLE_BYTES != 0 {
++        return Err(RecentRootDataError::Length);
++    }
++    let n = data.len() / RECENT_ROOT_TUPLE_BYTES;
++    if n > MAX_RECENT_ROOT_REFERENCES {
++        return Err(RecentRootDataError::TooMany);
++    }
++    Ok(data
++        .chunks_exact(RECENT_ROOT_TUPLE_BYTES)
++        .map(|t| RecentRootTuple {
++            source_id: B256::from_slice(&t[..32]),
++            slot: u64::from_be_bytes(t[32..40].try_into().expect("8 bytes")),
++            root: B256::from_slice(&t[40..72]),
++        })
++        .collect())
++}
++
++/// `source_id = keccak256(source_address || salt)`.
++pub fn source_id(source: Address, salt: B256) -> B256 {
++    let mut input = [0u8; 52];
++    input[..20].copy_from_slice(source.as_slice());
++    input[20..].copy_from_slice(salt.as_slice());
++    keccak256(input)
++}
++
++/// `keccak256(RECENT_ROOT_ENTRY_DOMAIN || source_id || uint64_be(slot) || root)`.
++pub fn entry_hash(source_id: B256, slot: u64, root: B256) -> B256 {
++    let mut input = [0u8; 104];
++    input[..32].copy_from_slice(&keccak256(RECENT_ROOT_ENTRY_DOMAIN).0);
++    input[32..64].copy_from_slice(source_id.as_slice());
++    input[64..72].copy_from_slice(&slot.to_be_bytes());
++    input[72..].copy_from_slice(root.as_slice());
++    keccak256(input)
++}
++
++/// `keccak256(RECENT_ROOT_STORAGE_DOMAIN || source_id || uint64_be(index))`.
++pub fn storage_key(source_id: B256, index: u64) -> B256 {
++    let mut input = [0u8; 72];
++    input[..32].copy_from_slice(&keccak256(RECENT_ROOT_STORAGE_DOMAIN).0);
++    input[32..64].copy_from_slice(source_id.as_slice());
++    input[64..].copy_from_slice(&index.to_be_bytes());
++    keccak256(input)
++}
++
++/// The ring-buffer index of a slot.
++pub fn ring_index(slot: u64) -> u64 {
++    slot % RECENT_ROOT_LENGTH
++}
++
++/// The storage key each tuple may read in the recent root contract.
++pub fn storage_keys(tuples: &[RecentRootTuple]) -> Vec<B256> {
++    tuples
++        .iter()
++        .map(|t| storage_key(t.source_id, ring_index(t.slot)))
++        .collect()
++}
++
++/// The entry hash each tuple must match in the contract's storage.
++pub fn entry_hashes(tuples: &[RecentRootTuple]) -> Vec<B256> {
++    tuples
++        .iter()
++        .map(|t| entry_hash(t.source_id, t.slot, t.root))
++        .collect()
++}
++
++/// Whether a reference is unusable at `current_slot`: it must target an earlier slot and stay
++/// inside the ring window.
++pub fn stale(current_slot: u64, slot: u64) -> bool {
++    slot >= current_slot || current_slot - slot >= RECENT_ROOT_LENGTH
++}
++
++/// Whether a frame has the canonical recent root verifier shape: `VERIFY` mode, the recent root
++/// contract as target, no flags, no value, no state gas and 1..=16 packed tuples.
++pub fn is_recent_root_verifier(frame: &Frame) -> bool {
++    frame.mode == Mode::Verify
++        && frame.to == Some(RECENT_ROOT_ADDRESS)
++        && frame.flags == 0
++        && frame.value.is_zero()
++        && frame.state_gas == 0
++        && parse_recent_root_tuples(&frame.data).is_ok()
++}
++
++/// Indexes of all frames with the canonical recent root verifier shape.
++pub fn verifier_frames(tx: &FrameTx) -> Vec<usize> {
++    tx.frames
++        .iter()
++        .enumerate()
++        .filter(|(_, f)| is_recent_root_verifier(f))
++        .map(|(i, _)| i)
++        .collect()
++}
++
++#[cfg(test)]
++mod tests {
++    #![allow(clippy::unwrap_used)]
++
++    use super::*;
++    use crate::frame::{Frame, FrameTx, Mode};
++    use alloy_primitives::{Bytes, U256};
++
++    fn tuple_bytes(slot: u64) -> Vec<u8> {
++        let mut t = vec![0x11u8; 32];
++        t.extend_from_slice(&slot.to_be_bytes());
++        t.extend_from_slice(&[0x22u8; 32]);
++        t
++    }
++
++    fn verify_frame(data: Vec<u8>) -> Frame {
++        Frame {
++            mode: Mode::Verify,
++            flags: 0,
++            to: Some(RECENT_ROOT_ADDRESS),
++            execution_gas: 10_000,
++            state_gas: 0,
++            value: U256::ZERO,
++            data: Bytes::from(data),
++        }
++    }
++
++    fn tx(frames: Vec<Frame>) -> FrameTx {
++        FrameTx {
++            chain_id: 51,
++            nonce_keys: vec![],
++            nonce_seq: 0,
++            sender: Address::repeat_byte(1),
++            frames,
++            signatures: vec![],
++            max_fee: Bytes::from_static(&[1]),
++            max_priority_fee: Bytes::new(),
++            blob_hashes: vec![],
++        }
++    }
++
++    #[test]
++    fn parses_bounded_tuples() {
++        assert_eq!(
++            parse_recent_root_tuples(&[]),
++            Err(RecentRootDataError::Empty)
++        );
++        assert_eq!(
++            parse_recent_root_tuples(&[0u8; 71]),
++            Err(RecentRootDataError::Length)
++        );
++        assert_eq!(
++            parse_recent_root_tuples(&vec![0u8; RECENT_ROOT_TUPLE_BYTES * 17]),
++            Err(RecentRootDataError::TooMany)
++        );
++
++        let one = parse_recent_root_tuples(&tuple_bytes(7)).unwrap();
++        assert_eq!(one.len(), 1);
++        assert_eq!(one[0].slot, 7);
++        assert_eq!(one[0].source_id, B256::from_slice(&[0x11u8; 32]));
++        assert_eq!(one[0].root, B256::from_slice(&[0x22u8; 32]));
++
++        let sixteen = parse_recent_root_tuples(&vec![0u8; RECENT_ROOT_TUPLE_BYTES * 16]).unwrap();
++        assert_eq!(sixteen.len(), 16);
++    }
++
++    #[test]
++    fn key_derivation_is_positional() {
++        let id = B256::repeat_byte(3);
++        assert_ne!(storage_key(id, 0), storage_key(id, 1));
++        assert_ne!(entry_hash(id, 1, B256::ZERO), entry_hash(id, 2, B256::ZERO));
++        assert_ne!(
++            entry_hash(id, 1, B256::repeat_byte(1)),
++            entry_hash(id, 1, B256::repeat_byte(2))
++        );
++        assert_eq!(ring_index(RECENT_ROOT_LENGTH + 5), 5);
++        assert_eq!(ring_index(5), 5);
++
++        let t = RecentRootTuple {
++            source_id: id,
++            slot: RECENT_ROOT_LENGTH + 5,
++            root: B256::ZERO,
++        };
++        assert_eq!(storage_keys(&[t]), vec![storage_key(id, 5)]);
++        assert_eq!(entry_hashes(&[t]), vec![entry_hash(id, t.slot, t.root)]);
++    }
++
++    #[test]
++    fn window_is_strictly_earlier_and_bounded() {
++        assert!(stale(10, 10));
++        assert!(stale(10, 11));
++        assert!(!stale(10, 9));
++        assert!(!stale(RECENT_ROOT_LENGTH - 1, 0));
++        assert!(stale(RECENT_ROOT_LENGTH, 0));
++        assert!(stale(RECENT_ROOT_LENGTH + 1, 0));
++    }
++
++    #[test]
++    fn verifier_shape_is_exact() {
++        let canonical = verify_frame(tuple_bytes(1));
++        assert!(is_recent_root_verifier(&canonical));
++
++        let mut wrong_mode = canonical.clone();
++        wrong_mode.mode = Mode::Default;
++        assert!(!is_recent_root_verifier(&wrong_mode));
++
++        let mut wrong_target = canonical.clone();
++        wrong_target.to = Some(Address::repeat_byte(9));
++        assert!(!is_recent_root_verifier(&wrong_target));
++
++        let mut flags = canonical.clone();
++        flags.flags = 1;
++        assert!(!is_recent_root_verifier(&flags));
++
++        let mut value = canonical.clone();
++        value.value = U256::from(1);
++        assert!(!is_recent_root_verifier(&value));
++
++        let mut state = canonical.clone();
++        state.state_gas = 1;
++        assert!(!is_recent_root_verifier(&state));
++
++        assert!(!is_recent_root_verifier(&verify_frame(vec![])));
++        assert!(!is_recent_root_verifier(&verify_frame(vec![0u8; 64])));
++        assert!(is_recent_root_verifier(&verify_frame(vec![
++            0u8;
++            RECENT_ROOT_TUPLE_BYTES
++                * 16
++        ])));
++    }
++
++    #[test]
++    fn verifier_frames_are_indexed_and_duplicates_visible() {
++        let other = Frame {
++            mode: Mode::Default,
++            flags: 0,
++            to: Some(Address::repeat_byte(2)),
++            execution_gas: 1,
++            state_gas: 0,
++            value: U256::ZERO,
++            data: Bytes::new(),
++        };
++        let t = tx(vec![verify_frame(tuple_bytes(1)), other.clone()]);
++        assert_eq!(verifier_frames(&t), vec![0]);
++
++        let t = tx(vec![
++            other,
++            verify_frame(tuple_bytes(1)),
++            verify_frame(tuple_bytes(2)),
++        ]);
++        assert_eq!(verifier_frames(&t), vec![1, 2]);
++    }
++
++    #[test]
++    fn code_is_the_canonical_deployment() {
++        // the contract starts with CALLVALUE, as the deployment input installs it
++        assert_eq!(RECENT_ROOT_CODE.first(), Some(&0x34));
++        assert_eq!(recent_root_code_hash(), keccak256(RECENT_ROOT_CODE));
++    }
++}
+diff --git a/crates/xone-executor/src/frame_sim.rs b/crates/xone-executor/src/frame_sim.rs
+index 2c24871..ae51184 100644
+--- a/crates/xone-executor/src/frame_sim.rs
++++ b/crates/xone-executor/src/frame_sim.rs
+@@ -9,6 +9,7 @@ use xone_evm::{
+     frame_exec::{run_prefix, RunError},
+     frame_sim::PrefixRules,
+     handler::build_evm_inspected,
++    recent_roots,
+     spec::{rules_at, XdcBlock},
+ };
+ use xone_state::{Account, StateRead};
+@@ -22,6 +23,8 @@ pub struct SimHead {
+     pub timestamp: u64,
+     pub gas_limit: u64,
+     pub base_fee: u128,
++    /// EIP-7843 `slotNumber` of the head header; `None` when it carries none.
++    pub slot: Option<u64>,
+ }
+ 
+ /// A borrowed state view, as a sized [`StateRead`].
+@@ -60,10 +63,14 @@ pub fn simulate_prefix<V: StateRead, E: Env>(
+         prevrandao: Some(B256::ZERO),
+         excess_blob_gas: None,
+         blob_base_fee: None,
+-        slot_num: 0,
++        slot_num: head.slot.map_or(0, |s| s.saturating_add(1)),
+     };
+     let overlay = Overlay::new(view, env);
+-    let inspector = PrefixRules::new(f.sender, deploy, Default::default());
++    let mut inspector = PrefixRules::new(f.sender, deploy, Default::default());
++    if let Some(i) = recent_roots::verifier_frames(f).first().copied() {
++        let tuples = recent_roots::parse_recent_root_tuples(&f.frames[i].data).unwrap_or_default();
++        inspector.set_recent_root(i, recent_roots::storage_keys(&tuples).into_iter().collect());
++    }
+     let mut evm = build_evm_inspected(overlay, spec, rules, &block, None, inspector);
+     evm.ctx.chain.token_fee = None;
+     let pre = evm.precompiles.addresses();
+diff --git a/crates/xone-node/src/services/pool.rs b/crates/xone-node/src/services/pool.rs
+index 65f095f..0c35b54 100644
+--- a/crates/xone-node/src/services/pool.rs
++++ b/crates/xone-node/src/services/pool.rs
+@@ -1310,7 +1310,7 @@ impl PoolShared {
+     /// hash and gas limit come from one read of the history, so one head is used throughout. Returns
+     /// how many transactions were taken back.
+     pub fn reset(&self) -> usize {
+-        let (number, hash, gas, time, next_base, included) = {
++        let (number, hash, gas, time, next_base, slot, included) = {
+             let h = self.core.hist.read();
+             let t = h.tip();
+             (
+@@ -1319,6 +1319,7 @@ impl PoolShared {
+                 t.header.gas_limit,
+                 t.header.timestamp,
+                 pending_base_fee(&self.core.spec, &t.header),
++                t.header.slot_number,
+                 t.body
+                     .transactions
+                     .iter()
+@@ -1339,6 +1340,7 @@ impl PoolShared {
+         let pool = &mut g.pool;
+         // Ethereum time forks and the EIP-1559 base fee come from the head header (#1500, #1504)
+         pool.set_head_info(time, next_base);
++        pool.set_head_slot(slot);
+         // a pool that cannot reset keeps its transactions; the next head tries again
+         let done = self.on_state(hash, |st| {
+             let r = match &touched {
+-- 
+2.53.0
+
+
+From ad4f850c29f679ada07d2c6ba4723d4d264d90ca Mon Sep 17 00:00:00 2001
+From: Tanmay Dhanawade <dhanawadetanmay6@gmail.com>
+Date: Mon, 30 Nov 2026 08:58:13 +0000
+Subject: [PATCH 2/2] evm: invalidate a failed ASSERT frame with no payer
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+EIP-7906 restores the execution body to the mark after the frame that
+set `payer`. When no frame has set it, the spec makes the transaction
+invalid; previously the failure merely ended frame execution with the
+transaction still valid.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ crates/xone-evm/src/frame_exec.rs | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/crates/xone-evm/src/frame_exec.rs b/crates/xone-evm/src/frame_exec.rs
+index 1ba1449..6452dca 100644
+--- a/crates/xone-evm/src/frame_exec.rs
++++ b/crates/xone-evm/src/frame_exec.rs
+@@ -657,16 +657,19 @@ fn run_inner<DB: Database + StorageProbe, I>(
+         f.receipts.push(receipt);
+ 
+         if frame.mode == Mode::Assert && fail {
+-            if let Some(p) = prefix.take() {
+-                if let Some(b) = batch.take() {
+-                    j.checkpoint_revert(b.cp);
+-                }
+-                j.checkpoint_revert(p.cp);
+-                let f = j.frame.as_mut().ok_or(FrameError::Unsupported)?;
+-                unroll(&mut f.receipts[p.first..]);
+-                refund = p.refund;
++            let Some(p) = prefix.take() else {
++                return Err(FrameError::Execution(
++                    "ASSERT frame failed before gas payment was approved",
++                )
++                .into());
++            };
++            if let Some(b) = batch.take() {
++                j.checkpoint_revert(b.cp);
+             }
++            j.checkpoint_revert(p.cp);
+             let f = j.frame.as_mut().ok_or(FrameError::Unsupported)?;
++            unroll(&mut f.receipts[p.first..]);
++            refund = p.refund;
+             for _ in index + 1..n {
+                 f.receipts.push(skipped());
+             }
+-- 
+2.53.0
+

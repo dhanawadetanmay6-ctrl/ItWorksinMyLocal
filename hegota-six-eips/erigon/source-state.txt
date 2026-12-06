@@ -1,0 +1,75 @@
+client: erigon
+source_path: /home/tanmay/erigon-hegota-audit
+branch: feat/xdc-hegota-six-eips
+head: 087aa1c5b637215511b34f7fd402b2922af1568b
+head_subject: cl/beacon/handler: return 404 for unavailable randao mixes (#26152)
+remote: origin	https://github.com/erigontech/erigon (fetch) origin	https://github.com/erigontech/erigon (push) 
+collected_utc: 2026-12-06T17:16:02Z
+tracked_modified: 50
+untracked_count: 13
+--- tracked diffstat ---
+ cl/phase1/forkchoice/on_execution_payload_test.go  |   3 +-
+ execution/builder/exec_test.go                     |  22 +++-
+ execution/engineapi/engine_server_test.go          |   2 +-
+ .../engineapi/engine_types/frame_blobs_test.go     |   4 +-
+ execution/engineapi/sszrest_test.go                |   2 +-
+ execution/engineapi/testing_api_test.go            |  33 +++--
+ execution/execmodule/frame_builder_test.go         |  15 ++-
+ execution/protocol/frame_introspection_test.go     |  18 ++-
+ execution/protocol/frame_transaction.go            | 133 ++++++++++++++++-----
+ execution/protocol/frame_transaction_test.go       |  82 ++++++++-----
+ execution/protocol/frame_validation.go             |  75 +++++++++++-
+ execution/protocol/frame_validation_test.go        |   5 +-
+ execution/protocol/misc/frame_blobs_test.go        |   4 +-
+ execution/protocol/params/protocol.go              |  11 ++
+ execution/protocol/txn_executor_fees_test.go       |  30 ++++-
+ execution/state/frame_context.go                   |  68 +++++++++--
+ execution/state/frame_context_test.go              |   3 +-
+ execution/state/intra_block_state.go               |  11 ++
+ execution/tests/frame_pool_test.go                 |   9 +-
+ execution/tests/frame_transaction_test.go          |  48 +++++---
+ .../tests/testutil/transaction_test_util_test.go   |   4 +-
+ execution/types/encdec_test.go                     |   5 +-
+ execution/types/ethutils/frame_receipt_test.go     |   2 +-
+ execution/types/frame_transaction.go               | 111 ++++++++++++-----
+ execution/types/frame_transaction_bench_test.go    |   2 +-
+ execution/types/frame_transaction_json.go          |  11 +-
+ execution/types/frame_transaction_test.go          |  94 +++++++++------
+ execution/vm/evm.go                                | 103 ++++++++++++++--
+ execution/vm/evm_tracing_test.go                   |   2 +-
+ execution/vm/frame_instructions.go                 |  15 ++-
+ execution/vm/frame_transaction.go                  |   8 +-
+ execution/vm/gas_table.go                          |  17 ++-
+ execution/vm/jump_table.go                         |   6 +
+ execution/vm/memory_table.go                       |   4 +
+ execution/vm/opcodes.go                            |  14 +++
+ execution/vm/operations_acl.go                     |  12 ++
+ execution/vm/operations_acl_test.go                |   2 +-
+ node/privateapi/ethbackend.go                      |  32 +++--
+ rpc/ethapi/api.go                                  |   7 +-
+ rpc/ethapi/frame_transaction_test.go               |  18 ++-
+ rpc/ethapi/gen_rpctransaction_json.go              |   3 +
+ rpc/jsonrpc/erigon_receipts_test.go                |   4 +-
+ rpc/jsonrpc/frame_tracing_test.go                  |  13 +-
+ rpc/jsonrpc/graphql_api.go                         |  12 +-
+ rpc/jsonrpc/graphql_api_test.go                    |   5 +-
+ rpc/jsonrpc/overlay_api_test.go                    |  23 ++--
+ txnprovider/txpool/frame_transactions.go           | 105 ++++++++++++++--
+ txnprovider/txpool/frame_transactions_test.go      |  94 +++++++++------
+ txnprovider/txpool/pool.go                         |   9 +-
+ txnprovider/txpool/pool_txn_parser.go              |  27 ++++-
+ 50 files changed, 1026 insertions(+), 316 deletions(-)
+--- untracked files ---
+ERIGON_6_EIPS_PHASE1_AUDIT.md
+ERIGON_6_EIPS_PHASE2_IMPLEMENTATION.md
+ERIGON_6_EIPS_SPEC_BASELINE.md
+HEGOTA_FIVE_CLIENT_FINAL_REPORT.md
+execution/protocol/frame_assert_test.go
+execution/protocol/recent_roots_validation_test.go
+execution/state/tx_diff.go
+execution/types/recent_roots.go
+execution/vm/eip8151_test.go
+execution/vm/instructions_setcodefrom.go
+execution/vm/instructions_setcodefrom_test.go
+execution/vm/tx_trace.go
+txnprovider/txpool/recent_roots_test.go

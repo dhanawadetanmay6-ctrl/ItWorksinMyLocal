@@ -1,0 +1,11 @@
+client: xone-rs
+source_path: /home/tanmay/src/xone-rs
+branch: feat/eip-8272-recent-roots
+head: ad4f850c29f679ada07d2c6ba4723d4d264d90ca
+head_subject: evm: invalidate a failed ASSERT frame with no payer
+remote: origin	https://github.com/xOneSH/xone-rs.git (fetch) origin	https://github.com/xOneSH/xone-rs.git (push) 
+collected_utc: 2026-12-06T17:16:04Z
+tracked_modified: 0
+untracked_count: 0
+--- tracked diffstat ---
+--- untracked files ---
